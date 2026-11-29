@@ -255,8 +255,8 @@ pub fn spawn_timer_loop(app: AppHandle) {
                 let _ = app
                     .notification()
                     .builder()
-                    .title("即将进入休息时间")
-                    .body(format!("还有 {secs} 秒开始休息与饮水，请准备保存当前工作"))
+                    .title("休息预告")
+                    .body(format!("{secs}s 后休息 · 饮水"))
                     .show();
             }
 

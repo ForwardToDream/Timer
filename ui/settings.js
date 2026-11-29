@@ -9,6 +9,7 @@
   const heroProgressEl = document.getElementById("heroProgress");
 
   const pauseBtn = document.getElementById("pauseBtn");
+  const pauseIconEl = document.getElementById("pauseIcon");
   const breakNowBtn = document.getElementById("breakNowBtn");
   const resetBtn = document.getElementById("resetBtn");
 
@@ -20,7 +21,6 @@
 
   const strictModeSwitch = document.getElementById("strictModeSwitch");
   const preNotifySwitch = document.getElementById("preNotifySwitch");
-  const preNotifyLeadRow = document.getElementById("preNotifyLeadRow");
   const preNotifySegments = document.getElementById("preNotifySegments");
   const customMsgInput = document.getElementById("customMsgInput");
 
@@ -28,6 +28,10 @@
   const autostartSwitch = document.getElementById("autostartSwitch");
   const saveToastEl = document.getElementById("saveToast");
   const previewBtn = document.getElementById("previewBtn");
+
+  const PAUSE_SVG =
+    '<rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" />';
+  const PLAY_SVG = '<polygon points="6 4 20 12 6 20 6 4" />';
 
   let currentConfig = null;
   let saveTimer = null;
@@ -57,33 +61,42 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       saveToastEl.classList.remove("visible");
-    }, 1600);
+    }, 1200);
   }
 
   function renderSnapshot(snap) {
     applyTheme(snap.theme);
     heroCountdownEl.textContent = formatMMSS(snap.remaining_secs);
-    cyclesLabelEl.textContent = `已完成 ${snap.cycles_completed} 个周期`;
+    cyclesLabelEl.textContent = `${snap.cycles_completed}`;
 
-    const pct = snap.total_secs > 0 ? Math.min(100, Math.max(0, (snap.remaining_secs / snap.total_secs) * 100)) : 0;
+    const pct =
+      snap.total_secs > 0
+        ? Math.min(100, Math.max(0, (snap.remaining_secs / snap.total_secs) * 100))
+        : 0;
     heroProgressEl.style.width = `${pct}%`;
 
     phaseDotEl.classList.remove("breaking", "paused");
     heroProgressEl.classList.remove("breaking", "paused");
 
     if (snap.paused) {
-      phaseLabelEl.textContent = "已暂停";
+      phaseLabelEl.textContent = "暂停";
       phaseDotEl.classList.add("paused");
       heroProgressEl.classList.add("paused");
-      pauseBtn.textContent = "继续";
+      pauseIconEl.innerHTML = PLAY_SVG;
+      pauseBtn.title = "继续";
+      pauseBtn.setAttribute("aria-label", "继续");
     } else if (snap.phase === "breaking") {
-      phaseLabelEl.textContent = "休息中";
+      phaseLabelEl.textContent = "休息";
       phaseDotEl.classList.add("breaking");
       heroProgressEl.classList.add("breaking");
-      pauseBtn.textContent = "暂停";
+      pauseIconEl.innerHTML = PAUSE_SVG;
+      pauseBtn.title = "暂停";
+      pauseBtn.setAttribute("aria-label", "暂停");
     } else {
-      phaseLabelEl.textContent = "专注工作中";
-      pauseBtn.textContent = "暂停";
+      phaseLabelEl.textContent = "工作";
+      pauseIconEl.innerHTML = PAUSE_SVG;
+      pauseBtn.title = "暂停";
+      pauseBtn.setAttribute("aria-label", "暂停");
     }
 
     const strictLocked = snap.phase === "breaking" && snap.strict_mode;
@@ -116,7 +129,7 @@
 
     strictModeSwitch.checked = Boolean(cfg.strict_mode);
     preNotifySwitch.checked = Boolean(cfg.pre_break_notify_enabled);
-    preNotifyLeadRow.classList.toggle("hidden", !cfg.pre_break_notify_enabled);
+    preNotifySegments.classList.toggle("hidden", !cfg.pre_break_notify_enabled);
     syncSegments(preNotifySegments, "secs", cfg.pre_break_notify_secs);
 
     if (document.activeElement !== customMsgInput) {
@@ -147,7 +160,6 @@
     }
   }
 
-  // Hero actions
   pauseBtn.addEventListener("click", async () => {
     try {
       const snap = await invoke("toggle_pause");
@@ -175,7 +187,6 @@
     }
   });
 
-  // Steppers
   const BOUNDS = {
     work_minutes: [1, 180],
     break_minutes: [1, 60],
@@ -245,7 +256,7 @@
   preNotifySwitch.addEventListener("change", () => {
     if (!currentConfig) return;
     currentConfig.pre_break_notify_enabled = preNotifySwitch.checked;
-    preNotifyLeadRow.classList.toggle("hidden", !currentConfig.pre_break_notify_enabled);
+    preNotifySegments.classList.toggle("hidden", !currentConfig.pre_break_notify_enabled);
     scheduleSave(true);
   });
 

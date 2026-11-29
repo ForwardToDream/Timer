@@ -306,25 +306,25 @@ pub fn format_mm_ss(secs: u32) -> String {
 }
 
 pub fn init_tray(app: &AppHandle, initial: &TimerSnapshot) -> Result<(), String> {
-    let status_item = MenuItem::with_id(app, "status", "工作中 · 30:00", false, None::<&str>)
+    let status_item = MenuItem::with_id(app, "status", "工作 30:00", false, None::<&str>)
         .map_err(|e| format!("create status menu item: {e}"))?;
     let sep1 = PredefinedMenuItem::separator(app)
         .map_err(|e| format!("create separator: {e}"))?;
     let toggle_pause_item =
-        MenuItem::with_id(app, "toggle_pause", "暂停计时", true, None::<&str>)
+        MenuItem::with_id(app, "toggle_pause", "暂停", true, None::<&str>)
             .map_err(|e| format!("create pause menu item: {e}"))?;
     let break_now_item =
-        MenuItem::with_id(app, "break_now", "立即开始休息", true, None::<&str>)
+        MenuItem::with_id(app, "break_now", "休息", true, None::<&str>)
             .map_err(|e| format!("create break_now menu item: {e}"))?;
-    let skip_item = MenuItem::with_id(app, "skip_phase", "跳过当前阶段", true, None::<&str>)
+    let skip_item = MenuItem::with_id(app, "skip_phase", "跳过", true, None::<&str>)
         .map_err(|e| format!("create skip menu item: {e}"))?;
-    let reset_item = MenuItem::with_id(app, "reset_cycle", "重置工作周期", true, None::<&str>)
+    let reset_item = MenuItem::with_id(app, "reset_cycle", "重置", true, None::<&str>)
         .map_err(|e| format!("create reset menu item: {e}"))?;
     let sep2 = PredefinedMenuItem::separator(app)
         .map_err(|e| format!("create separator 2: {e}"))?;
-    let settings_item = MenuItem::with_id(app, "settings", "偏好设置…", true, None::<&str>)
+    let settings_item = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)
         .map_err(|e| format!("create settings menu item: {e}"))?;
-    let quit_item = MenuItem::with_id(app, "quit", "退出 RestPulse", true, None::<&str>)
+    let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)
         .map_err(|e| format!("create quit menu item: {e}"))?;
 
     let menu = Menu::with_items(
@@ -422,25 +422,25 @@ pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
 
     let mm_ss = format_mm_ss(snap.remaining_secs);
     let status_text = if snap.paused {
-        format!("已暂停 · {mm_ss}")
+        format!("暂停 {mm_ss}")
     } else {
         match snap.phase {
-            Phase::Working => format!("工作中 · {mm_ss}"),
-            Phase::Breaking => format!("休息中 · {mm_ss}"),
+            Phase::Working => format!("工作 {mm_ss}"),
+            Phase::Breaking => format!("休息 {mm_ss}"),
         }
     };
 
     let _ = rt.status_item.set_text(&status_text);
     let _ = rt
         .toggle_pause_item
-        .set_text(if snap.paused { "继续计时" } else { "暂停计时" });
+        .set_text(if snap.paused { "继续" } else { "暂停" });
 
     let strict_locked = snap.phase == Phase::Breaking && snap.strict_mode;
     let _ = rt.toggle_pause_item.set_enabled(!strict_locked);
     let _ = rt.skip_item.set_enabled(!strict_locked);
     let _ = rt.reset_item.set_enabled(!strict_locked);
 
-    let _ = rt.tray.set_tooltip(Some(&format!("RestPulse · {status_text}")));
+    let _ = rt.tray.set_tooltip(Some(&format!("RestPulse · {mm_ss}")));
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {

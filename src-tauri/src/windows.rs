@@ -10,8 +10,8 @@ pub fn open_settings_window(app: &AppHandle) {
     }
 
     if let Ok(win) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("RestPulse 偏好设置")
-        .inner_size(480.0, 650.0)
+        .title("RestPulse")
+        .inner_size(420.0, 520.0)
         .resizable(false)
         .maximizable(false)
         .center()
@@ -61,7 +61,7 @@ fn create_overlay_window(
 ) {
     let label = format!("break-{index}");
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("break.html".into()))
-        .title("RestPulse 休息提醒")
+        .title("RestPulse")
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)

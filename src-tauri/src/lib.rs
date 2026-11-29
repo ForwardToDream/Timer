@@ -265,8 +265,8 @@ pub fn run() {
                 let _ = handle
                     .notification()
                     .builder()
-                    .title("RestPulse 已就绪")
-                    .body("已在系统托盘启动 · 默认 30 分钟工作 / 10 分钟休息")
+                    .title("RestPulse")
+                    .body("30m / 10m")
                     .show();
                 windows::open_settings_window(&handle);
             }
