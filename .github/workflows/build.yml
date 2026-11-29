@@ -7,7 +7,50 @@ on:
   workflow_dispatch:
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure draft release exists
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" != "push" ] || [[ "${TAG}" != v* ]]; then
+            TAG="v${VERSION}"
+          fi
+
+          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1 || true)
+
+          if [ -z "${RELEASE_ID}" ]; then
+            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+              -X POST \
+              -f tag_name="${TAG}" \
+              -f target_commitish="${GITHUB_SHA}" \
+              -f name="RestPulse ${TAG}" \
+              -f body="Windows / macOS / Ubuntu / Fedora / Arch Linux" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq .id)
+          fi
+
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [prepare-release]
     permissions:
       contents: write
     strategy:
@@ -18,6 +61,8 @@ jobs:
             args: ""
           - platform: windows-latest
             args: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
 
     runs-on: ${{ matrix.platform }}
 
@@ -34,10 +79,15 @@ jobs:
             libgtk-3-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
-            libxdo-dev
+            libxdo-dev \
+            patchelf \
+            rpm \
+            xdg-utils
 
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -48,11 +98,85 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
         with:
           projectPath: .
-          tagName: v__VERSION__
-          releaseName: "RestPulse v__VERSION__"
-          releaseBody: "Cross-platform Linux & Windows release artifacts."
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.prepare-release.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  build-arch:
+    needs: [prepare-release]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            rust \
+            webkit2gtk-4.1 \
+            gtk3 \
+            libayatana-appindicator \
+            librsvg \
+            xdotool \
+            openssl \
+            github-cli \
+            jq
+
+      - name: Build Arch package (.pkg.tar.zst)
+        env:
+          PKG_VER: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          id -u builder >/dev/null 2>&1 || useradd -m builder
+          rm -rf /tmp/arch-build
+          mkdir -p /tmp/arch-build/src
+          cp -a ui src-tauri /tmp/arch-build/src/
+          rm -rf /tmp/arch-build/src/src-tauri/target
+
+          cat > /tmp/arch-build/PKGBUILD <<EOF
+          pkgname=restpulse
+          pkgver=${PKG_VER}
+          pkgrel=1
+          pkgdesc='Ultra-lightweight cross-platform break and hydration reminder'
+          arch=('x86_64')
+          url='https://github.com/ForwardToDream/Timer'
+          license=('MIT')
+          depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'librsvg')
+          options=('!lto')
+
+          build() {
+            cargo build --release --manifest-path "\$startdir/src/src-tauri/Cargo.toml"
+          }
+
+          package() {
+            install -Dm755 "\$startdir/src/src-tauri/target/release/restpulse" "\$pkgdir/usr/bin/restpulse"
+            install -Dm644 /dev/stdin "\$pkgdir/usr/share/applications/restpulse.desktop" <<DESKTOP
+          [Desktop Entry]
+          Name=RestPulse
+          Comment=Break & Hydration Reminder
+          Exec=/usr/bin/restpulse
+          Icon=restpulse
+          Type=Application
+          Categories=Utility;
+          DESKTOP
+            install -Dm644 "\$startdir/src/src-tauri/icons/32x32.png" "\$pkgdir/usr/share/icons/hicolor/32x32/apps/restpulse.png"
+            install -Dm644 "\$startdir/src/src-tauri/icons/128x128.png" "\$pkgdir/usr/share/icons/hicolor/128x128/apps/restpulse.png"
+            install -Dm644 "\$startdir/src/src-tauri/icons/128x128@2x.png" "\$pkgdir/usr/share/icons/hicolor/256x256/apps/restpulse.png"
+          }
+          EOF
+
+          chown -R builder:builder /tmp/arch-build
+          su - builder -c "cd /tmp/arch-build && makepkg --noconfirm"
+
+      - name: Upload Arch package to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          PKG=$(ls -1 /tmp/arch-build/restpulse-*.pkg.tar.zst | head -n1)
+          gh release upload "${RELEASE_TAG}" "${PKG}" --repo "${GITHUB_REPOSITORY}" --clobber
