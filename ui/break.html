@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RestPulse 休息提醒</title>
+    <link rel="stylesheet" href="styles/apple.css" />
+  </head>
+  <body>
+    <main class="break-screen">
+      <div class="ambient-aura" aria-hidden="true"></div>
+
+      <div class="break-top-pill">
+        <div class="glass-pill" id="modeBadge">
+          <svg id="badgeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+          </svg>
+          <span id="badgeText">休息与饮水时间</span>
+        </div>
+      </div>
+
+      <section class="break-center">
+        <div class="ring-wrapper">
+          <svg class="ring-svg" viewBox="0 0 260 260">
+            <defs>
+              <linearGradient id="breakRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#0A84FF" />
+                <stop offset="100%" stop-color="#30D158" />
+              </linearGradient>
+            </defs>
+            <circle class="ring-track" cx="130" cy="130" r="112" />
+            <circle class="ring-progress" id="ringProgress" cx="130" cy="130" r="112" />
+          </svg>
+          <div class="ring-inner">
+            <div class="break-countdown tabular" id="breakCountdown">10:00</div>
+            <div class="break-sublabel" id="breakSublabel">剩余休息时间</div>
+          </div>
+        </div>
+
+        <h1 class="break-headline" id="breakHeadline">起身活动一下，喝杯温水吧</h1>
+        <div class="resume-pill tabular" id="resumeTimePill">将于 --:-- 自动恢复工作</div>
+
+        <div class="tip-card" id="tipCard">
+          <div class="tip-icon" id="tipIcon"></div>
+          <div class="tip-text-wrap">
+            <div class="tip-title" id="tipTitle">补充水分</div>
+            <div class="tip-desc" id="tipDesc">小口饮用 150–200ml 温水，缓解久坐疲劳。</div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="break-bottom">
+        <div class="action-bar" id="normalActions">
+          <button type="button" class="break-btn" id="snoozeBtn">延后 5 分钟</button>
+          <button type="button" class="break-btn primary" id="skipBtn">跳过本次休息</button>
+        </div>
+
+        <div class="action-bar hidden" id="previewActions">
+          <button type="button" class="break-btn primary" id="closePreviewBtn">关闭预览</button>
+        </div>
+
+        <div class="strict-note hidden" id="strictNotice">
+          严格模式已开启 · 倒计时结束自动回到工作
+        </div>
+      </footer>
+    </main>
+
+    <script src="break.js"></script>
+  </body>
+</html>
