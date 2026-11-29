@@ -292,13 +292,15 @@ pub fn run() {
             timer::spawn_timer_loop(handle.clone());
 
             let launched_by_autostart = std::env::args().any(|a| a == "--autostart");
-            if is_first_run && !launched_by_autostart {
-                let _ = handle
-                    .notification()
-                    .builder()
-                    .title("RestPulse")
-                    .body("30m / 10m")
-                    .show();
+            if !launched_by_autostart {
+                if is_first_run {
+                    let _ = handle
+                        .notification()
+                        .builder()
+                        .title("RestPulse")
+                        .body("30m / 10m")
+                        .show();
+                }
                 windows::open_settings_window(&handle);
             }
 

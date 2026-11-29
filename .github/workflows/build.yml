@@ -95,7 +95,7 @@ jobs:
           workspaces: src-tauri
 
       - name: Install tauri-cli
-        uses: taiki-e/install-action@cargo-tauri
+        run: npm install -g @tauri-apps/cli@2
 
       - name: Build Tauri bundle
         uses: tauri-apps/tauri-action@v0
@@ -105,7 +105,7 @@ jobs:
         with:
           projectPath: .
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
-          tauriScript: "cargo tauri"
+          tauriScript: "tauri"
           args: ${{ matrix.args }}
 
   build-arch:
