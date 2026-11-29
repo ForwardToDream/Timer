@@ -119,7 +119,7 @@
 
       <!-- Card 2: Protection & Reminders -->
       <section class="inset-card">
-        <div class="setting-row" title="休息期间不可跳过 · 紧急退出 Ctrl+Shift+Alt+E">
+        <div class="setting-row">
           <span class="row-key">
             <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
@@ -127,10 +127,13 @@
             </svg>
             <span>严格</span>
           </span>
-          <label class="apple-switch">
-            <input type="checkbox" id="strictModeSwitch" />
-            <span class="apple-switch-slider"></span>
-          </label>
+          <div class="row-controls">
+            <span class="kbd-group" id="strictKbdHint" title="紧急退出"></span>
+            <label class="apple-switch">
+              <input type="checkbox" id="strictModeSwitch" />
+              <span class="apple-switch-slider"></span>
+            </label>
+          </div>
         </div>
 
         <div class="setting-row">

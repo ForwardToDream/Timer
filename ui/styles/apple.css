@@ -788,6 +788,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 10px;
 }
 
 .action-bar {
@@ -801,6 +802,51 @@ body {
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
   box-shadow: var(--shadow-pill);
+}
+
+.bar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.snooze-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px 2px 9px;
+  border-radius: 999px;
+  background: var(--bg-control);
+}
+
+.snooze-group svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+  margin-right: 2px;
+  flex-shrink: 0;
+}
+
+.snooze-chip {
+  border: none;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-primary);
+  transition: background-color 0.16s ease, transform 0.1s ease;
+}
+
+.snooze-chip:hover {
+  background: var(--bg-card);
+}
+
+.snooze-chip:active {
+  transform: scale(0.95);
 }
 
 .break-btn {
@@ -848,18 +894,105 @@ body {
   filter: brightness(1.06);
 }
 
-.strict-pill {
-  width: 38px;
-  height: 38px;
+.hold-unlock-btn {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border: none;
   border-radius: 50%;
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: var(--shadow-pill);
   display: grid;
   place-items: center;
-  background: var(--bg-glass);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-tertiary);
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+  transition: transform 0.16s ease, color 0.16s ease;
 }
 
-.strict-pill svg {
-  width: 15px;
-  height: 15px;
+.hold-unlock-btn.holding {
+  transform: scale(0.93);
+  color: var(--sf-orange);
+}
+
+.hold-unlock-btn.nudge {
+  animation: hold-nudge 0.34s ease;
+}
+
+@keyframes hold-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}
+
+.hold-ring-svg {
+  position: absolute;
+  inset: -1px;
+  width: 52px;
+  height: 52px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.hold-ring-track {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2.5;
+}
+
+.hold-ring-progress {
+  fill: none;
+  stroke: var(--sf-orange);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.hold-lock-icon {
+  width: 17px;
+  height: 17px;
+  position: relative;
+  z-index: 1;
+}
+
+.shortcut-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  opacity: 0.85;
+}
+
+.shortcut-hint svg {
+  width: 12px;
+  height: 12px;
+}
+
+.kbd-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kbd-cap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: var(--bg-glass);
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 0 var(--border-hairline);
 }

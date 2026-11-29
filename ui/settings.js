@@ -20,6 +20,7 @@
   const breakChipsEl = document.getElementById("breakChips");
 
   const strictModeSwitch = document.getElementById("strictModeSwitch");
+  const strictKbdHint = document.getElementById("strictKbdHint");
   const preNotifySwitch = document.getElementById("preNotifySwitch");
   const preNotifySegments = document.getElementById("preNotifySegments");
   const customMsgInput = document.getElementById("customMsgInput");
@@ -299,6 +300,12 @@
   });
 
   async function init() {
+    if (strictKbdHint) {
+      const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
+      const keys = isMac ? ["⌃", "⇧", "⌥", "E"] : ["Ctrl", "Shift", "Alt", "E"];
+      strictKbdHint.innerHTML = keys.map((k) => `<kbd class="kbd-cap">${k}</kbd>`).join("");
+    }
+
     await listen("timer:tick", (event) => {
       if (event && event.payload) {
         renderSnapshot(event.payload);

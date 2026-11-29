@@ -79,11 +79,32 @@ pub fn handle_start_break_now(app: &AppHandle) -> TimerSnapshot {
     snap
 }
 
-pub fn handle_snooze_break(app: &AppHandle) -> Result<TimerSnapshot, String> {
+pub fn handle_snooze_break(
+    app: &AppHandle,
+    minutes: Option<u32>,
+    force: bool,
+) -> Result<TimerSnapshot, String> {
     {
         let state = app.state::<AppState>();
         let mut engine = state.timer.lock().unwrap_or_else(|p| p.into_inner());
-        engine.snooze_break().map_err(|e| e.to_string())?;
+        engine
+            .snooze_break(minutes, force)
+            .map_err(|e| e.to_string())?;
+    }
+    windows::close_break_overlays(app);
+    let snap = current_snapshot(app);
+    tray::sync_tray(app, &snap);
+    timer::emit_tick_if_windows_open(app, &snap);
+    Ok(snap)
+}
+
+pub fn handle_pause_break(app: &AppHandle, force: bool) -> Result<TimerSnapshot, String> {
+    {
+        let state = app.state::<AppState>();
+        let mut engine = state.timer.lock().unwrap_or_else(|p| p.into_inner());
+        engine
+            .pause_and_close_break(force)
+            .map_err(|e| e.to_string())?;
     }
     windows::close_break_overlays(app);
     let snap = current_snapshot(app);
@@ -187,8 +208,17 @@ fn start_break_now(app: AppHandle) -> Result<TimerSnapshot, String> {
 }
 
 #[tauri::command]
-fn snooze_break(app: AppHandle) -> Result<TimerSnapshot, String> {
-    handle_snooze_break(&app)
+fn snooze_break(
+    app: AppHandle,
+    minutes: Option<u32>,
+    force: Option<bool>,
+) -> Result<TimerSnapshot, String> {
+    handle_snooze_break(&app, minutes, force.unwrap_or(false))
+}
+
+#[tauri::command]
+fn pause_break(app: AppHandle, force: Option<bool>) -> Result<TimerSnapshot, String> {
+    handle_pause_break(&app, force.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -231,6 +261,7 @@ pub fn run() {
             toggle_pause,
             start_break_now,
             snooze_break,
+            pause_break,
             skip_phase,
             reset_cycle,
             preview_break,

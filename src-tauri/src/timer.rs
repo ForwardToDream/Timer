@@ -139,15 +139,29 @@ impl TimerEngine {
         self.pre_break_notified = false;
     }
 
-    pub fn snooze_break(&mut self) -> Result<(), &'static str> {
-        if self.config.strict_mode {
+    pub fn snooze_break(&mut self, minutes: Option<u32>, force: bool) -> Result<(), &'static str> {
+        if self.config.strict_mode && !force {
             return Err("strict_mode");
         }
+        let mins = minutes.unwrap_or(self.config.snooze_minutes).clamp(1, 60);
         self.phase = Phase::Working;
-        let secs = self.config.snooze_minutes * 60;
+        let secs = mins * 60;
         self.total_secs = secs;
         self.remaining_secs = secs;
         self.paused = false;
+        self.pre_break_notified = false;
+        Ok(())
+    }
+
+    pub fn pause_and_close_break(&mut self, force: bool) -> Result<(), &'static str> {
+        if self.config.strict_mode && !force {
+            return Err("strict_mode");
+        }
+        self.phase = Phase::Working;
+        let secs = self.config.work_minutes * 60;
+        self.total_secs = secs;
+        self.remaining_secs = secs;
+        self.paused = true;
         self.pre_break_notified = false;
         Ok(())
     }
@@ -340,9 +354,20 @@ mod tests {
         assert_eq!(engine.phase, Phase::Breaking);
         assert!(!engine.paused);
 
-        engine.snooze_break().unwrap();
+        engine.snooze_break(None, false).unwrap();
         assert_eq!(engine.phase, Phase::Working);
         assert_eq!(engine.remaining_secs, 300);
+
+        engine.start_break_now();
+        engine.snooze_break(Some(15), false).unwrap();
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.remaining_secs, 900);
+
+        engine.start_break_now();
+        engine.pause_and_close_break(false).unwrap();
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(engine.paused);
+        assert_eq!(engine.remaining_secs, 120);
     }
 
     #[test]
@@ -357,11 +382,23 @@ mod tests {
         assert_eq!(engine.phase, Phase::Breaking);
 
         assert_eq!(engine.toggle_pause(), Err("strict_mode"));
-        assert_eq!(engine.snooze_break(), Err("strict_mode"));
+        assert_eq!(engine.snooze_break(Some(5), false), Err("strict_mode"));
+        assert_eq!(engine.pause_and_close_break(false), Err("strict_mode"));
         assert_eq!(engine.skip_phase(false), Err("strict_mode"));
         assert_eq!(engine.reset_cycle(), Err("strict_mode"));
 
+        // Forced snooze & pause work after hold-to-unlock
+        assert!(engine.snooze_break(Some(15), true).is_ok());
+        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.remaining_secs, 900);
+
+        engine.start_break_now();
+        assert!(engine.pause_and_close_break(true).is_ok());
+        assert_eq!(engine.phase, Phase::Working);
+        assert!(engine.paused);
+
         // Emergency force skip works
+        engine.start_break_now();
         assert_eq!(engine.skip_phase(true), Ok(Phase::Working));
         assert_eq!(engine.phase, Phase::Working);
     }
