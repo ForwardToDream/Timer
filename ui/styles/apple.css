@@ -996,3 +996,97 @@ body {
   border: 1px solid var(--border-hairline);
   box-shadow: 0 1px 0 var(--border-hairline);
 }
+
+/* ==================== Floating Pause Pill ==================== */
+html.pill-page,
+body.pill-page {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.pause-pill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px 0 11px;
+  gap: 6px;
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  cursor: grab;
+}
+
+.pause-pill:active {
+  cursor: grabbing;
+}
+
+.pill-drag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sf-orange);
+  box-shadow: 0 0 0 2.5px var(--sf-orange-soft);
+  flex-shrink: 0;
+}
+
+.pill-time {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.pill-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.pill-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  pointer-events: auto;
+  background: var(--bg-control);
+  color: var(--text-secondary);
+  transition: transform 0.12s ease, filter 0.16s ease;
+}
+
+.pill-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pill-btn:hover {
+  filter: brightness(0.94);
+}
+
+.pill-btn:active {
+  transform: scale(0.92);
+}
+
+.pill-btn.resume {
+  background: var(--sf-green-soft);
+  color: var(--sf-green);
+}

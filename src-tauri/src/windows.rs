@@ -22,7 +22,8 @@ pub fn open_settings_window(app: &AppHandle) {
 }
 
 pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
-    // Close any previous overlay windows first so monitor layout is always fresh
+    // Close any previous overlay or pause pill first so layout is clean
+    close_pause_pill(app);
     close_break_overlays(app);
 
     {
@@ -109,4 +110,51 @@ pub fn close_break_overlays(app: &AppHandle) {
     }
 
     state.set_allow_break_close(false);
+}
+
+pub fn open_pause_pill(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("pill") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        return;
+    }
+
+    let pill_w = 132.0;
+    let pill_h = 36.0;
+
+    let mut builder = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into()))
+        .title("RestPulse")
+        .inner_size(pill_w, pill_h)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .focused(false);
+
+    let monitor = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.available_monitors().ok().and_then(|mut m| m.drain(..).next()));
+
+    if let Some(m) = monitor {
+        let scale = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(scale);
+        let size = m.size().to_logical::<f64>(scale);
+        let x = pos.x + (size.width - pill_w - 20.0).max(0.0);
+        let y = pos.y + 44.0;
+        builder = builder.position(x, y);
+    }
+
+    let _ = builder.build();
+}
+
+pub fn close_pause_pill(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("pill") {
+        let _ = win.close();
+    }
 }

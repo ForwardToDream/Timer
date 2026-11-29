@@ -7,5 +7,5 @@
     </a>
   </p>
   <p><a href="https://github.com/ForwardToDream/Timer/releases">Releases</a></p>
-  <p><sub>个人自用</sub></p>
+  <p><sub>个人自用，Public仅为跨平台编译</sub></p>
 </div>

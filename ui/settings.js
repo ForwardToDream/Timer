@@ -100,7 +100,7 @@
       pauseBtn.setAttribute("aria-label", "暂停");
     }
 
-    const strictLocked = snap.phase === "breaking" && snap.strict_mode;
+    const strictLocked = snap.phase === "breaking" && snap.strict_mode && !snap.paused;
     pauseBtn.disabled = strictLocked;
     resetBtn.disabled = strictLocked;
   }

@@ -55,12 +55,25 @@ fn current_snapshot(app: &AppHandle) -> TimerSnapshot {
 }
 
 pub fn handle_toggle_pause(app: &AppHandle) -> Result<TimerSnapshot, String> {
-    let snap = {
+    let (phase, paused, snap) = {
         let state = app.state::<AppState>();
         let mut engine = state.timer.lock().unwrap_or_else(|p| p.into_inner());
-        engine.toggle_pause().map_err(|e| e.to_string())?;
-        engine.snapshot(state.is_preview())
+        let paused = engine.toggle_pause().map_err(|e| e.to_string())?;
+        let phase = engine.phase;
+        let snap = engine.snapshot(state.is_preview());
+        (phase, paused, snap)
     };
+
+    if phase == Phase::Breaking {
+        if paused {
+            windows::close_break_overlays(app);
+            windows::open_pause_pill(app);
+        } else {
+            windows::close_pause_pill(app);
+            windows::open_break_overlays(app, false);
+        }
+    }
+
     tray::sync_tray(app, &snap);
     timer::emit_tick_if_windows_open(app, &snap);
     Ok(snap)
@@ -72,6 +85,7 @@ pub fn handle_start_break_now(app: &AppHandle) -> TimerSnapshot {
         let mut engine = state.timer.lock().unwrap_or_else(|p| p.into_inner());
         engine.start_break_now();
     }
+    windows::close_pause_pill(app);
     windows::open_break_overlays(app, false);
     let snap = current_snapshot(app);
     tray::sync_tray(app, &snap);
@@ -91,6 +105,7 @@ pub fn handle_snooze_break(
             .snooze_break(minutes, force)
             .map_err(|e| e.to_string())?;
     }
+    windows::close_pause_pill(app);
     windows::close_break_overlays(app);
     let snap = current_snapshot(app);
     tray::sync_tray(app, &snap);
@@ -107,6 +122,7 @@ pub fn handle_pause_break(app: &AppHandle, force: bool) -> Result<TimerSnapshot,
             .map_err(|e| e.to_string())?;
     }
     windows::close_break_overlays(app);
+    windows::open_pause_pill(app);
     let snap = current_snapshot(app);
     tray::sync_tray(app, &snap);
     timer::emit_tick_if_windows_open(app, &snap);
@@ -119,6 +135,7 @@ pub fn handle_skip_phase(app: &AppHandle, force: bool) -> Result<TimerSnapshot, 
         let mut engine = state.timer.lock().unwrap_or_else(|p| p.into_inner());
         engine.skip_phase(force).map_err(|e| e.to_string())?
     };
+    windows::close_pause_pill(app);
     match new_phase {
         Phase::Breaking => windows::open_break_overlays(app, false),
         Phase::Working => windows::close_break_overlays(app),
@@ -137,6 +154,7 @@ pub fn handle_reset_cycle(app: &AppHandle) -> Result<TimerSnapshot, String> {
         engine.reset_cycle().map_err(|e| e.to_string())?;
         prev
     };
+    windows::close_pause_pill(app);
     if was_breaking {
         windows::close_break_overlays(app);
     }

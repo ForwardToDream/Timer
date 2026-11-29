@@ -123,7 +123,7 @@ impl TimerEngine {
     }
 
     pub fn toggle_pause(&mut self) -> Result<bool, &'static str> {
-        if self.phase == Phase::Breaking && self.config.strict_mode {
+        if self.phase == Phase::Breaking && self.config.strict_mode && !self.paused {
             return Err("strict_mode");
         }
         self.paused = !self.paused;
@@ -157,12 +157,7 @@ impl TimerEngine {
         if self.config.strict_mode && !force {
             return Err("strict_mode");
         }
-        self.phase = Phase::Working;
-        let secs = self.config.work_minutes * 60;
-        self.total_secs = secs;
-        self.remaining_secs = secs;
         self.paused = true;
-        self.pre_break_notified = false;
         Ok(())
     }
 
@@ -364,10 +359,21 @@ mod tests {
         assert_eq!(engine.remaining_secs, 900);
 
         engine.start_break_now();
+        for _ in 0..5 {
+            engine.tick();
+        }
+        assert_eq!(engine.remaining_secs, 55);
         engine.pause_and_close_break(false).unwrap();
-        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.phase, Phase::Breaking);
         assert!(engine.paused);
-        assert_eq!(engine.remaining_secs, 120);
+        assert_eq!(engine.remaining_secs, 55);
+        assert_eq!(engine.tick(), TickOutcome::default());
+        assert_eq!(engine.remaining_secs, 55);
+
+        // Resuming keeps remaining break seconds
+        assert!(!engine.toggle_pause().unwrap());
+        assert_eq!(engine.phase, Phase::Breaking);
+        assert_eq!(engine.remaining_secs, 55);
     }
 
     #[test]
@@ -393,12 +399,20 @@ mod tests {
         assert_eq!(engine.remaining_secs, 900);
 
         engine.start_break_now();
+        for _ in 0..7 {
+            engine.tick();
+        }
         assert!(engine.pause_and_close_break(true).is_ok());
-        assert_eq!(engine.phase, Phase::Working);
+        assert_eq!(engine.phase, Phase::Breaking);
         assert!(engine.paused);
+        assert_eq!(engine.remaining_secs, 53);
+
+        // Resuming from forced pause is allowed in strict mode
+        assert!(!engine.toggle_pause().unwrap());
+        assert_eq!(engine.phase, Phase::Breaking);
+        assert_eq!(engine.remaining_secs, 53);
 
         // Emergency force skip works
-        engine.start_break_now();
         assert_eq!(engine.skip_phase(true), Ok(Phase::Working));
         assert_eq!(engine.phase, Phase::Working);
     }

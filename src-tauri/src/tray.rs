@@ -435,7 +435,7 @@ pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
         .toggle_pause_item
         .set_text(if snap.paused { "继续" } else { "暂停" });
 
-    let strict_locked = snap.phase == Phase::Breaking && snap.strict_mode;
+    let strict_locked = snap.phase == Phase::Breaking && snap.strict_mode && !snap.paused;
     let _ = rt.toggle_pause_item.set_enabled(!strict_locked);
     let _ = rt.skip_item.set_enabled(!strict_locked);
     let _ = rt.reset_item.set_enabled(!strict_locked);

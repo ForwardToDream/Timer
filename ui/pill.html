@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" class="pill-page" data-theme="auto">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RestPulse</title>
+    <link rel="stylesheet" href="styles/apple.css" />
+  </head>
+  <body class="pill-page">
+    <div class="pause-pill" id="pausePill" data-tauri-drag-region>
+      <div class="pill-drag">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span class="pill-time tabular" id="pillTime">10:00</span>
+      </div>
+      <div class="pill-actions">
+        <button type="button" class="pill-btn resume" id="pillResumeBtn" title="继续休息" aria-label="继续休息">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="7 5 19 12 7 19 7 5" />
+          </svg>
+        </button>
+        <button type="button" class="pill-btn end" id="pillEndBtn" title="结束休息" aria-label="结束休息">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <script src="pill.js"></script>
+  </body>
+</html>
