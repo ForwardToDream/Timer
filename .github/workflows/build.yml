@@ -94,6 +94,9 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Install tauri-cli
+        uses: taiki-e/install-action@cargo-tauri
+
       - name: Build Tauri bundle
         uses: tauri-apps/tauri-action@v0
         env:
@@ -102,6 +105,7 @@ jobs:
         with:
           projectPath: .
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
+          tauriScript: "cargo tauri"
           args: ${{ matrix.args }}
 
   build-arch:
@@ -147,7 +151,7 @@ jobs:
           url='https://github.com/ForwardToDream/Timer'
           license=('MIT')
           depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'librsvg')
-          options=('!lto')
+          options=('!lto' '!debug')
 
           build() {
             cargo build --release --manifest-path "\$startdir/src/src-tauri/Cargo.toml"
