@@ -1070,16 +1070,14 @@ body.pill-page {
 .pause-pill {
   width: 100%;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 5px 0 11px;
-  gap: 6px;
-  background: var(--bg-glass-strong);
+  padding: 0 6px 0 11px;
+  gap: 8px;
+  background: var(--bg-card);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
   cursor: grab;
 }
 
@@ -1115,23 +1113,23 @@ body.pill-page {
 .pill-actions {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex-shrink: 0;
   pointer-events: none;
 }
 
 .pill-btn {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border: none;
-  border-radius: 50%;
+  border-radius: 6px;
   display: grid;
   place-items: center;
   cursor: pointer;
   pointer-events: auto;
-  background: var(--bg-control);
+  background: transparent;
   color: var(--text-secondary);
-  transition: transform 0.12s ease, filter 0.16s ease;
+  transition: transform 0.12s ease, background-color 0.16s ease, filter 0.16s ease;
 }
 
 .pill-btn svg {
@@ -1140,7 +1138,7 @@ body.pill-page {
 }
 
 .pill-btn:hover {
-  filter: brightness(0.94);
+  background: var(--bg-control);
 }
 
 .pill-btn:active {
@@ -1149,5 +1147,9 @@ body.pill-page {
 
 .pill-btn.resume {
   background: var(--sf-green-soft);
-  color: var(--sf-green);
+  color: var(--text-primary);
+}
+
+.pill-btn.resume:hover {
+  filter: brightness(0.94);
 }

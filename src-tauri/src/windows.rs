@@ -115,18 +115,20 @@ pub fn open_pause_pill(app: &AppHandle) {
         return;
     }
 
-    let pill_w = 132.0;
-    let pill_h = 36.0;
+    let pill_w = 144.0;
+    let pill_h = 40.0;
 
     let mut builder = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into()))
         .title("RestPulse")
         .inner_size(pill_w, pill_h)
+        // Equal size limits keep the window fixed without GTK's 200px natural size.
+        .min_inner_size(pill_w, pill_h)
+        .max_inner_size(pill_w, pill_h)
         .decorations(false)
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .focused(false);
