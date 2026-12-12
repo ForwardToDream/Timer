@@ -613,7 +613,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 40px 28px 44px;
+  padding: clamp(20px, 4vh, 40px) 28px clamp(20px, 4.4vh, 44px);
   animation: break-fade-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -742,6 +742,10 @@ body {
 }
 
 .break-headline {
+  max-width: 560px;
+  max-height: 15vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -804,10 +808,78 @@ body {
   box-shadow: var(--shadow-pill);
 }
 
-.bar-divider {
-  width: 1px;
-  height: 18px;
-  background: var(--border-hairline);
+.break-floating-actions {
+  position: absolute;
+  width: max-content;
+  left: var(--actions-x);
+  top: var(--actions-y);
+  z-index: 2;
+}
+
+@media (max-width: 560px), (max-height: 560px) {
+  .break-screen {
+    padding: 20px 16px;
+    gap: 8px;
+  }
+
+  .break-center {
+    gap: 12px;
+  }
+
+  .ring-wrapper,
+  .ring-svg {
+    width: clamp(128px, 38vmin, 220px);
+    height: clamp(128px, 38vmin, 220px);
+  }
+
+  .break-countdown {
+    font-size: clamp(32px, 9vmin, 54px);
+  }
+
+  .break-headline {
+    font-size: 20px;
+  }
+}
+
+.break-screen.actions-in-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  justify-items: center;
+  gap: 8px;
+  padding-block: 16px;
+}
+
+.actions-in-flow .break-center {
+  align-self: stretch;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  max-width: 100%;
+}
+
+.actions-in-flow .ring-wrapper,
+.actions-in-flow .ring-svg {
+  width: clamp(74px, 24vmin, 160px);
+  height: clamp(74px, 24vmin, 160px);
+}
+
+.actions-in-flow .ring-wrapper,
+.actions-in-flow .mindful-strip {
+  flex-shrink: 0;
+}
+
+.actions-in-flow .break-headline {
+  min-height: 0;
+}
+
+.actions-in-flow .break-countdown {
+  font-size: clamp(28px, 9vmin, 48px);
+}
+
+.actions-in-flow .break-floating-actions {
+  position: relative;
+  top: auto;
   flex-shrink: 0;
 }
 
@@ -917,17 +989,6 @@ body {
 .hold-unlock-btn.holding {
   transform: scale(0.93);
   color: var(--sf-orange);
-}
-
-.hold-unlock-btn.nudge {
-  animation: hold-nudge 0.34s ease;
-}
-
-@keyframes hold-nudge {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-5px); }
-  50% { transform: translateX(5px); }
-  75% { transform: translateX(-3px); }
 }
 
 .hold-ring-svg {

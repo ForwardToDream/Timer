@@ -18,7 +18,6 @@ pub struct AppState {
     pub config_path: PathBuf,
     pub tray: Mutex<Option<TrayRuntime>>,
     is_preview: AtomicBool,
-    allow_break_close: AtomicBool,
     quitting: AtomicBool,
 }
 
@@ -29,14 +28,6 @@ impl AppState {
 
     pub fn set_preview(&self, v: bool) {
         self.is_preview.store(v, Ordering::SeqCst);
-    }
-
-    pub fn allow_break_close(&self) -> bool {
-        self.allow_break_close.load(Ordering::SeqCst)
-    }
-
-    pub fn set_allow_break_close(&self, v: bool) {
-        self.allow_break_close.store(v, Ordering::SeqCst);
     }
 
     pub fn is_quitting(&self) -> bool {
@@ -167,7 +158,6 @@ pub fn handle_reset_cycle(app: &AppHandle) -> Result<TimerSnapshot, String> {
 pub fn request_quit(app: &AppHandle) {
     let state = app.state::<AppState>();
     state.set_quitting(true);
-    state.set_allow_break_close(true);
     app.exit(0);
 }
 
@@ -302,7 +292,6 @@ pub fn run() {
                 config_path: cfg_path,
                 tray: Mutex::new(None),
                 is_preview: AtomicBool::new(false),
-                allow_break_close: AtomicBool::new(false),
                 quitting: AtomicBool::new(false),
             });
 

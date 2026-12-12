@@ -11,6 +11,15 @@
   const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
   const EMERGENCY_CAPS = isMac ? ["⌃", "⇧", "⌥", "E"] : ["Ctrl", "Shift", "Alt", "E"];
 
+  const breakScreen = document.querySelector(".break-screen");
+  const breakTop = document.querySelector(".break-top-pill");
+  const breakCenter = document.querySelector(".break-center");
+  const breakBottom = document.querySelector(".break-bottom");
+  const floatingActions = document.getElementById("floatingActions");
+  const regionRoll = Math.random();
+  const xRoll = Math.random();
+  const yRoll = Math.random();
+
   const ringEl = document.getElementById("ringProgress");
   const countdownEl = document.getElementById("breakCountdown");
   const sublabelEl = document.getElementById("breakSublabel");
@@ -41,7 +50,6 @@
     lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     unlock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
     eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
-    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     skip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
     hold: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>',
@@ -51,8 +59,8 @@
   let previewBreakMinutes = 10;
   let latestSnapshot = null;
   let strictUnlocked = false;
-  let snoozeShortMins = 5;
-  let snoozeLongMins = 15;
+  let snoozeMinutes = 5;
+  let alternateSnoozeMinutes = 10;
 
   let holdRaf = null;
   let holdStartTs = 0;
@@ -82,6 +90,52 @@
     mindfulItems[activeMindful].classList.add("active");
   }
 
+  function positionFloatingActions() {
+    breakScreen.classList.remove("actions-in-flow");
+    if (floatingActions.classList.contains("hidden")) return;
+
+    const width = breakScreen.clientWidth;
+    const height = breakScreen.clientHeight;
+    const edge = Math.min(96, Math.max(28, Math.min(width, height) * 0.08));
+    const gap = 16;
+    const barWidth = floatingActions.offsetWidth;
+    const barHeight = floatingActions.offsetHeight;
+    const minX = edge;
+    const maxX = width - edge - barWidth;
+    const minY = Math.max(edge, breakTop.offsetTop + breakTop.offsetHeight + gap);
+    const maxY = Math.min(height - edge, breakBottom.offsetTop - gap) - barHeight;
+
+    // These rectangles contain the positions where the bar's top-left corner can go.
+    const leftOfCenter = breakCenter.offsetLeft - gap - barWidth;
+    const rightOfCenter = breakCenter.offsetLeft + breakCenter.offsetWidth + gap;
+    const aboveCenter = breakCenter.offsetTop - gap - barHeight;
+    const belowCenter = breakCenter.offsetTop + breakCenter.offsetHeight + gap;
+    const regions = [
+      [minX, minY, leftOfCenter, maxY],
+      [rightOfCenter, minY, maxX, maxY],
+      [leftOfCenter, minY, rightOfCenter, aboveCenter],
+      [leftOfCenter, belowCenter, rightOfCenter, maxY],
+    ]
+      .map(([left, top, right, bottom]) => ({
+        left: Math.max(minX, left),
+        top: Math.max(minY, top),
+        right: Math.min(maxX, right),
+        bottom: Math.min(maxY, bottom),
+      }))
+      .filter(({ left, top, right, bottom }) => right > left && bottom > top);
+
+    if (regions.length === 0) {
+      const offset = (xRoll - 0.5) * Math.max(0, maxX - minX);
+      floatingActions.style.setProperty("--actions-x", `${offset}px`);
+      breakScreen.classList.add("actions-in-flow");
+      return;
+    }
+
+    const { left, top, right, bottom } = regions[Math.floor(regionRoll * regions.length)];
+    floatingActions.style.setProperty("--actions-x", `${left + xRoll * (right - left)}px`);
+    floatingActions.style.setProperty("--actions-y", `${top + yRoll * (bottom - top)}px`);
+  }
+
   function renderKeycaps(keys) {
     return `<span class="kbd-group">${keys
       .map((k) => `<kbd class="kbd-cap">${k}</kbd>`)
@@ -89,15 +143,13 @@
   }
 
   function renderShortcutHint(snap) {
+    const locked = snap.strict_mode && !strictUnlocked;
+    shortcutHintEl.classList.toggle("hidden", !snap.is_preview && !locked);
     if (snap.is_preview) {
       shortcutHintEl.innerHTML = `${renderKeycaps(["Esc"])} ${ICONS.close}`;
-      return;
-    }
-    if (snap.strict_mode && !strictUnlocked) {
+    } else if (locked) {
       shortcutHintEl.innerHTML = `${ICONS.hold}<span class="tabular">1.5s</span><span>·</span>${renderKeycaps(EMERGENCY_CAPS)} ${ICONS.skip}`;
-      return;
     }
-    shortcutHintEl.innerHTML = `${renderKeycaps(["Esc"])} ${ICONS.clock}<span class="tabular">+${snoozeShortMins}m</span>`;
   }
 
   function renderSnapshot(snap) {
@@ -124,6 +176,7 @@
       badgeTextEl.textContent = "预览";
       sublabelEl.textContent = `${previewBreakMinutes}m`;
       normalActionsEl.classList.add("hidden");
+      floatingActions.classList.add("hidden");
       strictUnlockBtn.classList.add("hidden");
       previewActionsEl.classList.remove("hidden");
       renderShortcutHint(snap);
@@ -133,23 +186,23 @@
     previewActionsEl.classList.add("hidden");
     sublabelEl.textContent = `→ ${formatResumeTime(snap.remaining_secs)}`;
 
-    snoozeShortMins = Math.max(1, Number(snap.snooze_minutes) || 5);
-    snoozeLongMins = snoozeShortMins === 15 ? 30 : 15;
-    snoozeShortBtn.textContent = `+${snoozeShortMins}m`;
-    snoozeLongBtn.textContent = `+${snoozeLongMins}m`;
+    snoozeMinutes = Math.max(1, Number(snap.snooze_minutes) || 5);
+    alternateSnoozeMinutes = snoozeMinutes === 10 ? 15 : 10;
+    snoozeShortBtn.textContent = `+${snoozeMinutes}m`;
+    snoozeLongBtn.textContent = `+${alternateSnoozeMinutes}m`;
+    snoozeShortBtn.setAttribute("aria-label", `延后 ${snoozeMinutes} 分钟`);
+    snoozeLongBtn.setAttribute("aria-label", `延后 ${alternateSnoozeMinutes} 分钟`);
 
-    if (snap.strict_mode && !strictUnlocked) {
-      badgeIconEl.innerHTML = ICONS.lock;
-      badgeTextEl.textContent = "严格";
-      normalActionsEl.classList.add("hidden");
-      strictUnlockBtn.classList.remove("hidden");
-    } else {
-      badgeIconEl.innerHTML = snap.strict_mode ? ICONS.unlock : ICONS.droplet;
-      badgeTextEl.textContent = snap.strict_mode ? "已解锁" : "休息";
-      normalActionsEl.classList.remove("hidden");
-      strictUnlockBtn.classList.add("hidden");
-    }
+    const locked = snap.strict_mode && !strictUnlocked;
+    badgeIconEl.innerHTML = locked ? ICONS.lock : snap.strict_mode ? ICONS.unlock : ICONS.droplet;
+    badgeTextEl.textContent = locked ? "严格" : snap.strict_mode ? "已解锁" : "休息";
+    normalActionsEl.classList.toggle("hidden", locked);
+    strictUnlockBtn.classList.toggle("hidden", !locked);
     renderShortcutHint(snap);
+
+    const wasHidden = floatingActions.classList.contains("hidden");
+    floatingActions.classList.toggle("hidden", locked);
+    if (wasHidden && !locked) positionFloatingActions();
   }
 
   function isForcedAction() {
@@ -220,7 +273,7 @@
 
   snoozeShortBtn.addEventListener("click", async () => {
     try {
-      await invoke("snooze_break", { minutes: snoozeShortMins, force: isForcedAction() });
+      await invoke("snooze_break", { minutes: snoozeMinutes, force: isForcedAction() });
     } catch (err) {
       console.error("snooze_break failed:", err);
     }
@@ -228,7 +281,7 @@
 
   snoozeLongBtn.addEventListener("click", async () => {
     try {
-      await invoke("snooze_break", { minutes: snoozeLongMins, force: isForcedAction() });
+      await invoke("snooze_break", { minutes: alternateSnoozeMinutes, force: isForcedAction() });
     } catch (err) {
       console.error("snooze_break failed:", err);
     }
@@ -251,42 +304,36 @@
   });
 
   window.addEventListener("keydown", async (e) => {
-    if (e.ctrlKey && e.shiftKey && e.altKey && e.key.toLowerCase() === "e") {
+    if (e.key === "Escape") {
       e.preventDefault();
-      try {
-        await invoke("skip_phase", { force: true });
-      } catch (err) {
-        console.error("emergency skip failed:", err);
-      }
-      return;
-    }
-
-    if (e.key === "Escape" && latestSnapshot) {
-      e.preventDefault();
-      if (latestSnapshot.is_preview) {
+      if (latestSnapshot?.is_preview && !e.repeat) {
         try {
           await invoke("close_preview");
         } catch (err) {
           console.error("close_preview failed:", err);
         }
-        return;
       }
-      if (latestSnapshot.strict_mode && !strictUnlocked) {
-        strictUnlockBtn.classList.remove("nudge");
-        void strictUnlockBtn.offsetWidth;
-        strictUnlockBtn.classList.add("nudge");
-        return;
-      }
-      try {
-        await invoke("snooze_break", { minutes: null, force: isForcedAction() });
-      } catch (err) {
-        console.error("esc snooze failed:", err);
-      }
+      return;
+    }
+
+    const isEmergencyKey = e.code === "KeyE" || e.key.toLowerCase() === "e";
+    if (!e.ctrlKey || !e.shiftKey || !e.altKey || e.metaKey || !isEmergencyKey) return;
+    e.preventDefault();
+    if (e.repeat || e.isComposing || latestSnapshot?.phase !== "breaking" || latestSnapshot.is_preview) return;
+
+    try {
+      await invoke("skip_phase", { force: true });
+    } catch (err) {
+      console.error("emergency skip failed:", err);
     }
   });
 
   async function init() {
     setInterval(rotateMindful, 8000);
+    const resizeObserver = new ResizeObserver(positionFloatingActions);
+    for (const element of [breakScreen, breakTop, breakCenter, breakBottom, floatingActions]) {
+      resizeObserver.observe(element);
+    }
 
     await listen("timer:tick", (event) => {
       if (event && event.payload) {

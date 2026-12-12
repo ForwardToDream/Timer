@@ -1,6 +1,6 @@
 [package]
 name = "restpulse"
-version = "0.1.1"
+version = "0.1.2"
 description = "Ultra-lightweight cross-platform break and hydration reminder"
 authors = ["RestPulse"]
 edition = "2021"

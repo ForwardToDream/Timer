@@ -64,28 +64,29 @@
         </div>
       </section>
 
+      <div class="action-bar break-floating-actions hidden" id="floatingActions">
+        <div class="snooze-group" title="延后">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <button type="button" class="snooze-chip tabular" id="snoozeShortBtn">+5m</button>
+          <button type="button" class="snooze-chip tabular" id="snoozeLongBtn">+10m</button>
+        </div>
+        <button type="button" class="break-btn primary icon-only" id="skipBtn" title="跳过" aria-label="跳过">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 4 15 12 5 20 5 4" />
+            <line x1="19" y1="5" x2="19" y2="19" />
+          </svg>
+        </button>
+      </div>
+
       <footer class="break-bottom">
-        <div class="action-bar" id="normalActions">
+        <div class="action-bar hidden" id="normalActions">
           <button type="button" class="break-btn icon-only" id="pauseBreakBtn" title="暂停（勿扰）" aria-label="暂停">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="4" width="4" height="16" rx="1" />
               <rect x="14" y="4" width="4" height="16" rx="1" />
-            </svg>
-          </button>
-          <span class="bar-divider" aria-hidden="true"></span>
-          <div class="snooze-group" title="延后">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 7v5l3 2" />
-            </svg>
-            <button type="button" class="snooze-chip tabular" id="snoozeShortBtn">+5m</button>
-            <button type="button" class="snooze-chip tabular" id="snoozeLongBtn">+15m</button>
-          </div>
-          <span class="bar-divider" aria-hidden="true"></span>
-          <button type="button" class="break-btn primary icon-only" id="skipBtn" title="跳过" aria-label="跳过">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="5 4 15 12 5 20 5 4" />
-              <line x1="19" y1="5" x2="19" y2="19" />
             </svg>
           </button>
         </div>
