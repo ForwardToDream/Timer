@@ -21,6 +21,7 @@ UI_DIR = ROOT / "ui"
 RUST_LAYERS = {
     # Layer 0: pure domain & system primitives (NO tauri runtime imports!)
     "audio": 0,
+    "display": 0,
     "i18n": 0,
     "luminance": 0,
     "notes": 0,
@@ -42,7 +43,7 @@ RUST_LAYERS = {
     "main": 5,
 }
 
-LAYER0_PURE = {"audio", "i18n", "luminance", "notes", "config", "theme", "timer", "tray_icon", "upgrade"}
+LAYER0_PURE = {"audio", "display", "i18n", "luminance", "notes", "config", "theme", "timer", "tray_icon", "upgrade"}
 
 
 def extract_crate_deps(source: str) -> set[str]:

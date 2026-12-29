@@ -1,4 +1,5 @@
 use crate::config::save_atomic;
+use crate::display::{physical_to_logical_point, DisplayMetrics};
 use crate::luminance::{self, SampleRegion};
 use crate::notes::NoteWindowMode;
 use crate::state::{enqueue, AppState};
@@ -151,11 +152,21 @@ fn sync_system_theme(app: &AppHandle, win: &tauri::WebviewWindow) {
     }
 }
 
-fn primary_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
-    app.primary_monitor()
+fn primary_display(app: &AppHandle) -> Option<DisplayMetrics> {
+    let monitor = app
+        .primary_monitor()
         .ok()
         .flatten()
-        .or_else(|| app.available_monitors().ok().and_then(|mut m| m.drain(..).next()))
+        .or_else(|| app.available_monitors().ok().and_then(|mut m| m.drain(..).next()))?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    Some(DisplayMetrics::from_physical(
+        pos.x,
+        pos.y,
+        size.width,
+        size.height,
+        monitor.scale_factor(),
+    ))
 }
 
 pub fn has_visible_windows(app: &AppHandle) -> bool {
@@ -189,11 +200,8 @@ pub fn open_settings_window(app: &AppHandle) -> Result<(), String> {
     );
 
     let win_w = 420.0;
-    let win_h = primary_monitor(app)
-        .map(|m| {
-            let logical_h = m.size().to_logical::<f64>(m.scale_factor()).height;
-            768.0_f64.min((logical_h - 72.0).max(520.0))
-        })
+    let win_h = primary_display(app)
+        .map(|d| d.fit_height(768.0, 520.0, 72.0))
         .unwrap_or(768.0);
 
     let win = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
@@ -294,13 +302,9 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) -> Result<(), Stri
         builder = builder.maximized(true);
     }
 
-    if let Some(m) = primary_monitor(app) {
-        let scale = m.scale_factor();
-        let pos = m.position().to_logical::<f64>(scale);
-        let size = m.size().to_logical::<f64>(scale);
-        builder = builder
-            .position(pos.x, pos.y)
-            .inner_size(size.width, size.height);
+    if let Some(d) = primary_display(app) {
+        let (x, y, w, h) = d.fullscreen_rect();
+        builder = builder.position(x, y).inner_size(w, h);
     }
 
     let win = builder.build().map_err(|err| {
@@ -398,12 +402,9 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     } else {
         (104.0, 104.0)
     };
-    let pos = primary_monitor(app).map(|m| {
-        let scale = m.scale_factor();
-        let p = m.position().to_logical::<f64>(scale);
-        let s = m.size().to_logical::<f64>(scale);
+    let pos = primary_display(app).map(|d| {
         // Sit below window titlebars so the orb never covers a maximized window's close button.
-        (p.x + (s.width - w - 20.0).max(0.0), p.y + 44.0)
+        d.top_right(w, 20.0, 44.0)
     });
 
     if let Some(win) = app.get_webview_window("orb") {
@@ -494,22 +495,11 @@ pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
 
     let mut initial_pos: Option<(i32, i32)> = None;
     let mut target_pos: Option<(f64, f64)> = None;
-    if let Some(m) = primary_monitor(app) {
-        let scale = m.scale_factor();
-        let pos = m.position().to_logical::<f64>(scale);
-        let size = m.size().to_logical::<f64>(scale);
-        let max_x = pos.x + (size.width - pill_w - 8.0).max(0.0);
-        let max_y = pos.y + (size.height - pill_h - 8.0).max(0.0);
+    if let Some(d) = primary_display(app) {
         // Default to bottom-right corner; restore user-dragged position clamped to monitor bounds.
         let (x, y) = match saved_pos {
-            Some((sx, sy)) => (
-                (sx as f64).clamp(pos.x, max_x),
-                (sy as f64).clamp(pos.y, max_y),
-            ),
-            None => (
-                pos.x + (size.width - pill_w - 24.0).max(0.0),
-                pos.y + (size.height - pill_h - 68.0).max(0.0),
-            ),
+            Some((sx, sy)) => d.clamp_pos(sx as f64, sy as f64, pill_w, pill_h, 8.0, 8.0),
+            None => d.bottom_right(pill_w, pill_h, 24.0, 68.0),
         };
         initial_pos = Some((x.round() as i32, y.round() as i32));
         target_pos = Some((x, y));
@@ -539,8 +529,7 @@ pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
                     return;
                 }
                 let scale = win_handle.scale_factor().unwrap_or(1.0);
-                let logical = phys_pos.to_logical::<f64>(scale);
-                let next_pos = (logical.x.round() as i32, logical.y.round() as i32);
+                let next_pos = physical_to_logical_point(phys_pos.x, phys_pos.y, scale);
                 if Some(next_pos) == initial_pos {
                     return;
                 }
@@ -584,14 +573,7 @@ fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Opt
         NoteWindowMode::Compose => (304.0, 192.0, 196.0),
         NoteWindowMode::Recall => (304.0, 210.0, 44.0),
     };
-    let pos = primary_monitor(app).map(|m| {
-        let scale = m.scale_factor();
-        let p = m.position().to_logical::<f64>(scale);
-        let s = m.size().to_logical::<f64>(scale);
-        let x = p.x + (s.width - w - 20.0).max(0.0);
-        let y = p.y + top_offset;
-        (x, y)
-    });
+    let pos = primary_display(app).map(|d| d.top_right(w, 20.0, top_offset));
     (w, h, pos)
 }
 
@@ -705,38 +687,14 @@ pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
     let h = 248.0;
     let mut region = SampleRegion::TopRight;
 
-    let pos = primary_monitor(app).map(|m| {
-        let scale = m.scale_factor();
-        let p = m.position().to_logical::<f64>(scale);
-        let s = m.size().to_logical::<f64>(scale);
-        let min_x = p.x + 8.0;
-        let max_x = p.x + (s.width - w - 8.0).max(0.0);
-        let min_y = p.y + 8.0;
-        let max_y = p.y + (s.height - h - 8.0).max(0.0);
-
-        match anchor {
-            Some((ax, ay, is_physical)) => {
-                let lx = if is_physical { ax / scale } else { ax };
-                let ly = if is_physical { ay / scale } else { ay };
-                let x = (lx - w * 0.5).clamp(min_x, max_x);
-                let is_top = ly < p.y + s.height * 0.5;
-                region = if is_top {
-                    SampleRegion::TopRight
-                } else {
-                    SampleRegion::BottomRight
-                };
-                let y = if is_top {
-                    (ly + 6.0).clamp(min_y, max_y)
-                } else {
-                    (ly - h - 8.0).clamp(min_y, max_y)
-                };
-                (x, y)
-            }
-            None => (
-                (p.x + s.width - w - 16.0).clamp(min_x, max_x),
-                (p.y + 40.0).clamp(min_y, max_y),
-            ),
-        }
+    let pos = primary_display(app).map(|d| {
+        let (p, is_top) = d.anchor_popover(anchor, w, h);
+        region = if is_top {
+            SampleRegion::TopRight
+        } else {
+            SampleRegion::BottomRight
+        };
+        p
     });
 
     let state = app.state::<AppState>();

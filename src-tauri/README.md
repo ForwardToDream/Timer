@@ -8,6 +8,7 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | :--- | :--- | :--- |
 | **0 · Pure Core** | `audio.rs` | Built-in harmonic singing-bowl PCM WAV synthesizer & native player |
 | (zero Tauri imports) | `config.rs` | `AppConfig` schema, validation bounds, atomic JSON persistence |
+| | `display.rs` | Primary-display logical geometry, HiDPI scale normalization, window clamping |
 | | `i18n.rs` | Embedded 15-locale bundles (`ui/locales/*.json`), OS locale resolution |
 | | `luminance.rs` | Cross-platform ambient luminance & RGB tint sampler (`AmbientSample`) |
 | | `notes.rs` | Atomic `notes.json` Thought Parking store (caps at 5 recent notes) |

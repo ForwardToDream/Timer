@@ -320,9 +320,15 @@ SCENARIOS = [
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'snooze_break' && x.args.minutes === 10)) return 'snoozeLongBtn failed';
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'skip_phase' && x.args.force === false)) return 'skipBtn failed';
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'pause_break')) return 'pauseBreakBtn failed';
-  // Canvas low-res buffer & flushed raster micro-benchmark guardrail
+  // Unified HiDPI surface sizing, native 1:1 grain overlay & raster micro-benchmark guardrail
   const zenEl = document.getElementById('zenCanvas');
-  if (zenEl.width * zenEl.height > 640 * 360 * 1.05) return 'zenCanvas buffer too large: ' + zenEl.width + 'x' + zenEl.height;
+  if (zenEl.width * zenEl.height > 640 * 360 * 1.05) return 'zenCanvas 720p buffer too large: ' + zenEl.width + 'x' + zenEl.height;
+  const hi4k = window.RestPulseRender.resolveSurfaceSize({ mode: 'atmosphere', metrics: { width: 1920, height: 1080, dpr: 2 } });
+  if (hi4k.bufW !== 1600 || hi4k.bufH !== 900) return '4K atmosphere surface mismatch: ' + hi4k.bufW + 'x' + hi4k.bufH;
+  const crisp4k = window.RestPulseRender.resolveSurfaceSize({ mode: 'crisp', metrics: { width: 1920, height: 1080, dpr: 2 } });
+  if (crisp4k.bufW !== 3840 || crisp4k.bufH !== 2160) return '4K crisp surface mismatch: ' + crisp4k.bufW + 'x' + crisp4k.bufH;
+  const grainEl = document.getElementById('washiGrain');
+  if (!grainEl || !grainEl.style.backgroundImage.includes('data:image/png')) return 'washiGrain missing native PNG tile';
   const zenCtx = zenEl.getContext('2d');
   const t0 = performance.now();
   for (let i = 0; i < 12; i++) { window.RestPulseZen.renderFrame(0.041); zenCtx.getImageData(0, 0, 2, 2); }

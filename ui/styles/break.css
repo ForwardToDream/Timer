@@ -33,6 +33,20 @@ body.break-page {
   pointer-events: none;
 }
 
+.washi-grain-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-repeat: repeat;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.break-screen.entered .washi-grain-layer {
+  opacity: 1;
+}
+
 .deep-dim-veil {
   position: absolute;
   inset: 0;

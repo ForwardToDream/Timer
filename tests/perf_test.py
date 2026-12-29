@@ -97,8 +97,21 @@ def test_rendering_and_compositor_guardrails() -> None:
         "break.css must not keep the occluded fullscreen ambient-aura animation layer"
     )
 
-    # 2. Enforce continuous animation modules route through ui/render-kit.js
-    assert (UI_DIR / "render-kit.js").exists(), "missing shared ui/render-kit.js"
+    # 2. Enforce continuous animation & HiDPI resolution adaptation route through ui/render-kit.js
+    render_kit_path = UI_DIR / "render-kit.js"
+    assert render_kit_path.exists(), "missing shared ui/render-kit.js"
+    render_kit_src = render_kit_path.read_text(encoding="utf-8")
+    for api in ("getDisplayMetrics", "resolveSurfaceSize", "fitCanvas", "watchDisplay", "applyNativeGrain"):
+        assert api in render_kit_src, f"ui/render-kit.js must export unified display primitive '{api}'"
+
+    for js_path in sorted(UI_DIR.glob("*.js")):
+        if js_path.name == "render-kit.js":
+            continue
+        src = js_path.read_text(encoding="utf-8")
+        assert "devicePixelRatio" not in src, (
+            f"ui/{js_path.name} must not read devicePixelRatio directly; use RestPulseRender display primitives"
+        )
+
     for anim_js in ("zen-canvas.js", "orb.js"):
         src = (UI_DIR / anim_js).read_text(encoding="utf-8")
         assert "RestPulseRender" in src and "createFrameLoop" in src, (
@@ -109,11 +122,11 @@ def test_rendering_and_compositor_guardrails() -> None:
         )
 
     zen_src = (UI_DIR / "zen-canvas.js").read_text(encoding="utf-8")
-    assert "fitCanvas(" in zen_src and "bakeSprite(" in zen_src, (
-        "ui/zen-canvas.js must use RestPulseRender.fitCanvas and bakeSprite"
-    )
+    for call in ("fitCanvas(", "bakeSprite(", "watchDisplay(", "applyNativeGrain("):
+        assert call in zen_src, f"ui/zen-canvas.js must route display/rendering via RestPulseRender.{call[:-1]}"
+    assert "MAX_BUF_W" not in zen_src, "ui/zen-canvas.js must not hardcode fixed MAX_BUF_W caps"
 
-    print("OK  Rendering & compositor guardrails (render-kit enforced, 0 overlay backdrop-filter, 0 raw rAF)")
+    print("OK  Rendering, HiDPI & compositor guardrails (unified render-kit, 0 raw dpr/rAF, 0 overlay backdrop-filter)")
 
 
 def main() -> int:

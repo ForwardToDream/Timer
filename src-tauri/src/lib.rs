@@ -1,6 +1,7 @@
 // Layer 0 — Pure domain & platform primitives (zero Tauri runtime coupling)
 mod audio;
 mod config;
+mod display;
 mod i18n;
 mod luminance;
 mod notes;

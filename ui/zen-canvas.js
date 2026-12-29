@@ -11,20 +11,20 @@
   const INHALE_FRACTION = 0.4;
   const ENTRANCE_DUR = 1.05;
 
-  // Soft atmospheric light/shadow needs no native 1080p/4K rasterization:
-  // capping the backing buffer to 640x360 and letting the compositor bilinearly
-  // upscale cuts fill-rate by 9x-16x while making dappled light even smoother.
-  const MAX_BUF_W = 640;
-  const MAX_BUF_H = 360;
+  // Backing buffer resolution scales automatically with viewport & DPR via
+  // `RestPulseRender.fitCanvas({ mode: "atmosphere" })`, while fine washi paper
+  // grain renders at native 1:1 physical pixels on `#washiGrain`.
   const STEADY_FPS = 24;
   const PULSE_FPS = 36;
 
   const darkSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const grainEl = document.getElementById("washiGrain");
 
   let width = 0;
   let height = 0;
   let bufW = 1;
   let bufH = 1;
+  let displayDpr = 1;
   let elapsed = 2.0;
   let entranceState = "waiting"; // "waiting" | "running" | "done"
   let entranceStartTs = 0;
@@ -48,14 +48,6 @@
   const pointerSmooth = { x: 0, y: 0 };
   const pulses = [];
 
-  // Offscreen procedural washi paper grain (baked once into static baseLayer)
-  const grainCanvas = document.createElement("canvas");
-  grainCanvas.width = 128;
-  grainCanvas.height = 128;
-  const grainCtx = grainCanvas.getContext("2d");
-  let grainLight = null;
-  let grainDark = null;
-
   // Pre-baked static layers & reusable gradient sprites (0 gradient allocations/frame)
   let baseLayer = null;
   let beamSprite = null;
@@ -63,26 +55,6 @@
   let clearingSprite = null;
   let moteSprite = null;
   let bakedKey = "";
-
-  function buildGrain() {
-    if (!grainCtx) return;
-    const img = grainCtx.createImageData(128, 128);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = Math.floor(Math.random() * 255);
-      img.data[i] = v;
-      img.data[i + 1] = v;
-      img.data[i + 2] = v;
-      img.data[i + 3] = 9;
-    }
-    grainCtx.putImageData(img, 0, 0);
-    grainLight = ctx.createPattern(grainCanvas, "repeat");
-
-    for (let i = 0; i < img.data.length; i += 4) {
-      img.data[i + 3] = 7;
-    }
-    grainCtx.putImageData(img, 0, 0);
-    grainDark = ctx.createPattern(grainCanvas, "repeat");
-  }
 
   function getCircadianPhase(force = false) {
     if (circadianOverride) return circadianOverride;
@@ -275,9 +247,13 @@
   }
 
   function ensureBakedSprites(circadian, pal) {
-    const key = `${circadian}|${pal.dark ? 1 : 0}|${bufW}x${bufH}`;
+    const key = `${circadian}|${pal.dark ? 1 : 0}|${bufW}x${bufH}@${displayDpr}`;
     if (key === bakedKey) return;
     bakedKey = key;
+
+    if (grainEl) {
+      Render.applyNativeGrain(grainEl, { tileSize: 128, alpha: pal.dark ? 7 : 9 });
+    }
 
     baseLayer = Render.bakeSprite(
       bufW,
@@ -289,49 +265,44 @@
         bg.addColorStop(1, pal.bgBot);
         sctx.fillStyle = bg;
         sctx.fillRect(0, 0, w, h);
-        const pattern = pal.dark ? grainDark : grainLight;
-        if (pattern) {
-          sctx.fillStyle = pattern;
-          sctx.fillRect(0, 0, w, h);
-        }
       },
       { alpha: false }
     );
 
-    beamSprite = Render.bakeSprite(64, 1, (sctx) => {
-      const g = sctx.createLinearGradient(0, 0, 64, 0);
+    beamSprite = Render.bakeSprite(128, 1, (sctx) => {
+      const g = sctx.createLinearGradient(0, 0, 128, 0);
       g.addColorStop(0, `rgba(${pal.beamRgb}, 0)`);
       g.addColorStop(0.5, `rgba(${pal.beamRgb}, 1)`);
       g.addColorStop(1, `rgba(${pal.beamRgb}, 0)`);
       sctx.fillStyle = g;
-      sctx.fillRect(0, 0, 64, 1);
+      sctx.fillRect(0, 0, 128, 1);
     });
 
-    shadowSprite = Render.bakeSprite(64, 64, (sctx) => {
-      const sg = sctx.createRadialGradient(32, 32, 2.5, 32, 32, 32);
+    shadowSprite = Render.bakeSprite(128, 128, (sctx) => {
+      const sg = sctx.createRadialGradient(64, 64, 5, 64, 64, 64);
       sg.addColorStop(0, `rgba(${pal.shadowCore}, 1)`);
       sg.addColorStop(0.58, `rgba(${pal.shadowEdge}, 0.42)`);
       sg.addColorStop(1, `rgba(${pal.shadowEdge}, 0)`);
       sctx.fillStyle = sg;
-      sctx.fillRect(0, 0, 64, 64);
+      sctx.fillRect(0, 0, 128, 128);
     });
 
-    clearingSprite = Render.bakeSprite(96, 96, (sctx) => {
-      const cg = sctx.createRadialGradient(48, 48, 5, 48, 48, 48);
+    clearingSprite = Render.bakeSprite(160, 160, (sctx) => {
+      const cg = sctx.createRadialGradient(80, 80, 8, 80, 80, 80);
       cg.addColorStop(0, pal.clearingInner);
       cg.addColorStop(0.58, pal.clearingMid);
       cg.addColorStop(1, pal.clearingOuter);
       sctx.fillStyle = cg;
-      sctx.fillRect(0, 0, 96, 96);
+      sctx.fillRect(0, 0, 160, 160);
     });
 
-    moteSprite = Render.bakeSprite(16, 16, (sctx) => {
-      const mg = sctx.createRadialGradient(8, 8, 0, 8, 8, 8);
+    moteSprite = Render.bakeSprite(48, 48, (sctx) => {
+      const mg = sctx.createRadialGradient(24, 24, 0, 24, 24, 24);
       mg.addColorStop(0, `rgba(${pal.moteRgb}, 1)`);
       mg.addColorStop(0.5, `rgba(${pal.moteRgb}, 0.35)`);
       mg.addColorStop(1, `rgba(${pal.moteRgb}, 0)`);
       sctx.fillStyle = mg;
-      sctx.fillRect(0, 0, 16, 16);
+      sctx.fillRect(0, 0, 48, 48);
     });
   }
 
@@ -405,11 +376,12 @@
   }
 
   function resize() {
-    const fitted = Render.fitCanvas(canvas, ctx, MAX_BUF_W, MAX_BUF_H);
+    const fitted = Render.fitCanvas(canvas, ctx, { mode: "atmosphere" });
     width = fitted.width;
     height = fitted.height;
     bufW = fitted.bufW;
     bufH = fitted.bufH;
+    displayDpr = fitted.dpr;
     bakedKey = "";
     syncDialCenter();
     if (motes.length === 0) seedMotes();
@@ -685,7 +657,7 @@
     triggerPulse(e.clientX, e.clientY);
   });
 
-  window.addEventListener("resize", () => {
+  Render.watchDisplay(() => {
     resize();
   });
 
@@ -708,7 +680,6 @@
     startEntrance,
   };
 
-  buildGrain();
   resize();
   frameLoop.start();
 })();
