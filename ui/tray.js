@@ -1,0 +1,116 @@
+(() => {
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const I18n = window.RestPulseI18n;
+  const { ICONS, formatMMSS, applyEffectiveTheme } = window.RestPulseShared;
+
+  const trayDot = document.getElementById("trayDot");
+  const trayPhaseLabel = document.getElementById("trayPhaseLabel");
+  const trayTime = document.getElementById("trayTime");
+  const trayProgress = document.getElementById("trayProgress");
+  const trayPauseBtn = document.getElementById("trayPauseBtn");
+  const trayPauseIcon = document.getElementById("trayPauseIcon");
+  const trayPauseLabel = document.getElementById("trayPauseLabel");
+  const trayBreakBtn = document.getElementById("trayBreakBtn");
+  const traySkipBtn = document.getElementById("traySkipBtn");
+  const trayResetBtn = document.getElementById("trayResetBtn");
+  const traySettingsBtn = document.getElementById("traySettingsBtn");
+  const trayQuitBtn = document.getElementById("trayQuitBtn");
+
+  let activeLocale = "en";
+
+  function renderSnapshot(snap) {
+    if (!snap) return;
+    applyEffectiveTheme({
+      theme: snap.theme,
+      resolvedTheme: snap.resolved_theme,
+      ambientRgb: snap.ambient_rgb,
+      ambientLuminance: snap.ambient_luminance,
+      adaptiveEnabled: snap.adaptive_luminance,
+    });
+
+    activeLocale = I18n.applyDOM(snap.locale);
+    const t = (k) => I18n.t(activeLocale, k);
+
+    trayTime.textContent = formatMMSS(snap.remaining_secs);
+    const pct =
+      snap.total_secs > 0
+        ? Math.min(100, Math.max(0, ((snap.total_secs - snap.remaining_secs) / snap.total_secs) * 100))
+        : 0;
+    trayProgress.style.width = `${pct}%`;
+
+    trayDot.classList.remove("breaking", "paused");
+    trayProgress.classList.remove("breaking", "paused");
+
+    if (snap.paused) {
+      trayPhaseLabel.textContent = t("paused");
+      trayDot.classList.add("paused");
+      trayProgress.classList.add("paused");
+      trayPauseIcon.innerHTML = ICONS.play;
+      trayPauseLabel.textContent = t("resume");
+    } else if (snap.phase === "breaking") {
+      trayPhaseLabel.textContent = t("rest");
+      trayDot.classList.add("breaking");
+      trayProgress.classList.add("breaking");
+      trayPauseIcon.innerHTML = ICONS.pause;
+      trayPauseLabel.textContent = t("pause");
+    } else {
+      trayPhaseLabel.textContent = t("work");
+      trayPauseIcon.innerHTML = ICONS.pause;
+      trayPauseLabel.textContent = t("pause");
+    }
+
+    const actionLocked =
+      snap.phase === "breaking" &&
+      !snap.paused &&
+      (snap.strict_mode || (snap.cooldown_remaining_secs || 0) > 0);
+    trayPauseBtn.disabled = actionLocked;
+    traySkipBtn.disabled = actionLocked;
+    trayResetBtn.disabled = actionLocked;
+  }
+
+  async function runAndClose(cmd, args) {
+    try {
+      await invoke(cmd, args);
+    } catch (err) {
+      console.error(`tray action ${cmd} failed:`, err);
+    } finally {
+      invoke("close_tray_menu").catch(() => {});
+    }
+  }
+
+  trayPauseBtn.addEventListener("click", () => runAndClose("toggle_pause"));
+  trayBreakBtn.addEventListener("click", () => runAndClose("start_break_now"));
+  traySkipBtn.addEventListener("click", () => runAndClose("skip_phase", { force: false }));
+  trayResetBtn.addEventListener("click", () => runAndClose("reset_cycle"));
+  traySettingsBtn.addEventListener("click", () => runAndClose("open_settings"));
+  trayQuitBtn.addEventListener("click", () => invoke("quit_app").catch(() => {}));
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      invoke("close_tray_menu").catch(() => {});
+    }
+  });
+
+  async function init() {
+    await listen("timer:tick", async (event) => {
+      if (event && event.payload) {
+        if (I18n.resolve(event.payload.locale) !== activeLocale) {
+          await I18n.load(event.payload.locale);
+        }
+        renderSnapshot(event.payload);
+      }
+    });
+
+    try {
+      const snap = await invoke("get_state");
+      await I18n.load(snap.locale || "auto");
+      renderSnapshot(snap);
+    } catch (err) {
+      console.error("failed to hydrate tray menu:", err);
+    }
+  }
+
+  init();
+})();

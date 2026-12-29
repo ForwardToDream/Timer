@@ -54,6 +54,7 @@ pub fn spawn_timer_loop(app: AppHandle) {
             };
 
             if slept_reset {
+                windows::close_tray_menu(&app);
                 windows::close_note_window(&app);
                 windows::close_break_overlays(&app);
                 windows::close_ambient_orb(&app);

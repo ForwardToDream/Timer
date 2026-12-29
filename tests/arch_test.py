@@ -152,14 +152,14 @@ def test_frontend_modularity_and_assets() -> None:
                 checked_refs += 1
 
     # Verify page controllers reuse shared.js rather than copy-pasting helpers
-    for page_js in ("settings.js", "break.js", "pill.js", "orb.js", "note.js"):
+    for page_js in ("settings.js", "break.js", "pill.js", "orb.js", "note.js", "tray.js"):
         text = (UI_DIR / page_js).read_text(encoding="utf-8")
         assert "RestPulseShared" in text, f"{page_js} must reuse window.RestPulseShared"
         assert "function formatMMSS(" not in text, f"{page_js} duplicates formatMMSS (use shared.js)"
         assert "function pad(" not in text, f"{page_js} duplicates pad (use shared.js)"
 
     # Verify modular stylesheets exist, have balanced braces, and monolithic theme.css is gone
-    for css in ("tokens.css", "settings.css", "break.css", "pill.css", "orb.css", "note.css"):
+    for css in ("tokens.css", "settings.css", "break.css", "pill.css", "orb.css", "note.css", "tray.css"):
         css_path = UI_DIR / "styles" / css
         assert css_path.exists(), f"missing modular stylesheet ui/styles/{css}"
         css_text = re.sub(r"/\*.*?\*/", "", css_path.read_text(encoding="utf-8"), flags=re.S)
@@ -193,11 +193,11 @@ def test_window_compositor_safety() -> None:
                 "windows.rs::open_ambient_orb must stay a compact window (never .maximized(true), "
                 "which blocks desktop clicks when Wayland ignores cursor passthrough)"
             )
-        if name in {"open_ambient_orb", "open_note_window"}:
+        if name in {"open_ambient_orb", "open_note_window", "toggle_tray_menu"}:
             assert ".resizable(false)" not in code, (
                 f"windows.rs::{name} must not set .resizable(false) (causes GTK3/WebKitGTK minimum-size inflation)"
             )
-    assert checked >= 5, f"expected >=5 WebviewWindowBuilder functions in windows.rs, found {checked}"
+    assert checked >= 6, f"expected >=6 WebviewWindowBuilder functions in windows.rs, found {checked}"
     print(f"OK  Window compositor safety ({checked} builders, 0 transparent+fullscreen, compact orb)")
 
 

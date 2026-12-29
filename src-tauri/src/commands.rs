@@ -116,3 +116,21 @@ pub fn close_note_window(app: AppHandle) -> Result<(), String> {
     actions::close_note(&app);
     Ok(())
 }
+
+#[tauri::command]
+pub fn open_settings(app: AppHandle) -> Result<(), String> {
+    windows::open_settings_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn close_tray_menu(app: AppHandle) -> Result<(), String> {
+    windows::close_tray_menu(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn quit_app(app: AppHandle) -> Result<(), String> {
+    actions::request_quit(&app);
+    Ok(())
+}

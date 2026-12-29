@@ -73,7 +73,7 @@
       el.textContent = t(code, el.dataset.i18n);
     });
     document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-      el.title = t(code, el.dataset.i18nTitle);
+      el.dataset.tip = t(code, el.dataset.i18nTitle);
     });
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       el.placeholder = t(code, el.dataset.i18nPlaceholder);

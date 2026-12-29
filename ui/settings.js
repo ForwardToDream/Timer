@@ -125,19 +125,19 @@
       phaseDotEl.classList.add("paused");
       heroProgressEl.classList.add("paused");
       pauseIconEl.innerHTML = ICONS.play;
-      pauseBtn.title = t("resume");
+      pauseBtn.dataset.tip = t("resume");
       pauseBtn.setAttribute("aria-label", t("resume"));
     } else if (snap.phase === "breaking") {
       phaseLabelEl.textContent = t("rest");
       phaseDotEl.classList.add("breaking");
       heroProgressEl.classList.add("breaking");
       pauseIconEl.innerHTML = ICONS.pause;
-      pauseBtn.title = t("pause");
+      pauseBtn.dataset.tip = t("pause");
       pauseBtn.setAttribute("aria-label", t("pause"));
     } else {
       phaseLabelEl.textContent = t("work");
       pauseIconEl.innerHTML = ICONS.pause;
-      pauseBtn.title = t("pause");
+      pauseBtn.dataset.tip = t("pause");
       pauseBtn.setAttribute("aria-label", t("pause"));
     }
 
