@@ -15,10 +15,13 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | | `timer.rs` | Deterministic work/break/cooldown/10m micro-break state machine (`TimerEngine`) |
 | | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |
 | | `upgrade.rs` | Executable replacement fingerprint & version-upgrade WebView cache marker |
-| **1 · State** | `state.rs` | Encapsulated `AppState` & config path resolution |
+| **1 · State** | `state.rs` | Encapsulated `AppState`, config paths and FIFO action dispatch |
 | **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, compact orb, note, tray popover, and 196×50 pill windows |
-| | `tray.rs` | Cross-platform system tray (AppIndicator/SNI on Linux, menu-less native tray on Win/macOS) emitting `TrayAction` |
+| | `tray.rs` | Cross-platform system tray (AppIndicator/SNI on Linux, menu-less native tray on Win/macOS) emitting `TrayAction` and coalescing native updates |
 | **3 · App** | `actions.rs` | Single source of truth for state transitions (shared by IPC & tray) |
 | | `commands.rs` | Thin `#[tauri::command]` IPC boundary |
 | | `runner.rs` | 1s background ticker driving windows and tray |
 | **4 · Entry** | `lib.rs`, `main.rs` | App bootstrap, plugin setup, handler registration |
+
+
+Native callbacks enqueue work and return immediately. Async IPC and timer transitions share the same worker. Only the UI thread touches GTK widgets and native tray items. No tray lock spans a native call.

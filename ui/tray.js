@@ -55,6 +55,7 @@
 
     const stateKey = `${snap.paused ? "p" : snap.phase}|${activeLocale}`;
     if (dirty.changed("state", stateKey)) {
+      trayPhaseLabel.removeAttribute("role");
       trayDot.classList.remove("breaking", "paused");
       trayProgress.classList.remove("breaking", "paused");
 
@@ -88,13 +89,20 @@
     }
   }
 
+  let actionPending = false;
   async function runAndClose(cmd, args) {
+    if (actionPending) return;
+    actionPending = true;
     try {
       await invoke(cmd, args);
+      await invoke("close_tray_menu");
     } catch (err) {
       console.error(`tray action ${cmd} failed:`, err);
+      trayPhaseLabel.textContent = "!";
+      trayPhaseLabel.setAttribute("role", "alert");
+      dirty.reset("state");
     } finally {
-      invoke("close_tray_menu").catch(() => {});
+      actionPending = false;
     }
   }
 

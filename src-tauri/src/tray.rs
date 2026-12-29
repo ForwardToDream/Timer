@@ -49,7 +49,11 @@ struct TrayRuntime {
     last_icon_key: Option<TrayIconKey>,
 }
 
-struct TrayState(Mutex<Option<TrayRuntime>>);
+struct TrayState {
+    runtime: Mutex<Option<TrayRuntime>>,
+    pending: Mutex<Option<TimerSnapshot>>,
+    failed: std::sync::atomic::AtomicBool,
+}
 
 /// Initialize the OS system tray with an injected action dispatcher, keeping
 /// `tray` decoupled from application orchestration and window management.
@@ -72,7 +76,7 @@ where
     // Windows and macOS use zero OS menu and toggle the bespoke popover on click directly.
     let use_sni_menu = cfg!(target_os = "linux");
 
-    let mut builder = TrayIconBuilder::with_id("restpulse-tray").icon(tray_image);
+    let mut builder = TrayIconBuilder::with_id("restpulse-tray").tooltip("RestPulse").icon(tray_image);
     let mut linux_menu: Option<LinuxMenuItems> = None;
 
     if use_sni_menu {
@@ -177,20 +181,45 @@ where
         last_icon_key: None,
     };
 
-    app.manage(TrayState(Mutex::new(Some(runtime))));
+    app.manage(TrayState {
+        runtime: Mutex::new(Some(runtime)),
+        pending: Mutex::new(None),
+        failed: std::sync::atomic::AtomicBool::new(false),
+    });
     sync_tray(app, initial);
     Ok(())
+}
+
+pub fn report_failure(app: &AppHandle, error: &str) {
+    eprintln!("Tray action failed: {error}");
+    app.state::<TrayState>().failed.store(true, std::sync::atomic::Ordering::Release);
 }
 
 pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
     let Some(tray_state) = app.try_state::<TrayState>() else {
         return;
     };
-    let mut guard = tray_state.0.lock().unwrap_or_else(|p| p.into_inner());
-    let Some(rt) = guard.as_mut() else {
+    // Coalesce outstanding updates. Never wait for native APIs under a lock.
+    let queued = tray_state.pending.lock().unwrap().replace(snap.clone()).is_some();
+    if queued {
         return;
-    };
+    }
+    let handle = app.clone();
+    if app.run_on_main_thread(move || {
+        let state = handle.state::<TrayState>();
+        let Some(mut runtime) = state.runtime.lock().unwrap().take() else {
+            return;
+        };
+        let snap = state.pending.lock().unwrap().take().unwrap();
+        let failed = state.failed.swap(false, std::sync::atomic::Ordering::AcqRel);
+        update_native_tray(&mut runtime, &snap, failed);
+        *state.runtime.lock().unwrap() = Some(runtime);
+    }).is_err() {
+        tray_state.pending.lock().unwrap().take();
+    }
+}
 
+fn update_native_tray(rt: &mut TrayRuntime, snap: &TimerSnapshot, failed: bool) {
     let s = i18n::tray_strings(&snap.locale);
     let mm_ss = format_mm_ss(snap.remaining_secs);
 
@@ -212,6 +241,7 @@ pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
                 Phase::Breaking => format!("{} {mm_ss}", s.rest),
             }
         };
+        let status_text = if failed { format!("! {status_text}") } else { status_text };
         if menu.last_status_text != status_text {
             let _ = menu.status_item.set_text(&status_text);
             menu.last_status_text = status_text;

@@ -7,6 +7,7 @@ Enforces AGENTS.md architectural constraints mechanically on every test run:
 3. Frontend asset integrity & single-source shared utilities (no duplication).
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -116,7 +117,7 @@ def test_rust_layered_dag() -> None:
 
 def test_ipc_contract_parity() -> None:
     cmd_src = (RUST_SRC / "commands.rs").read_text(encoding="utf-8")
-    defined_cmds = set(re.findall(r"#\[tauri::command\]\s*pub\s+fn\s+(\w+)", cmd_src))
+    defined_cmds = set(re.findall(r"#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)", cmd_src))
     assert defined_cmds, "no #[tauri::command] found in commands.rs"
 
     lib_src = (RUST_SRC / "lib.rs").read_text(encoding="utf-8")
@@ -201,11 +202,23 @@ def test_window_compositor_safety() -> None:
     print(f"OK  Window compositor safety ({checked} builders, 0 transparent+fullscreen, compact orb)")
 
 
+def test_window_dispatch() -> None:
+    commands = (RUST_SRC / "commands.rs").read_text(encoding="utf-8")
+    for name in ("start_break_now", "skip_phase", "toggle_pause", "pause_break",
+                 "open_settings", "preview_break", "set_note_mode", "save_parked_note"):
+        assert f"pub async fn {name}(" in commands, f"{name} must create windows asynchronously"
+    capabilities = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())
+    assert {"tray-menu", "note"}.issubset(capabilities["windows"])
+    assert "core:event:default" in capabilities["permissions"]
+    print("OK  Async window commands and event permissions")
+
+
 def main() -> int:
     test_rust_layered_dag()
     test_ipc_contract_parity()
     test_frontend_modularity_and_assets()
     test_window_compositor_safety()
+    test_window_dispatch()
     return 0
 
 

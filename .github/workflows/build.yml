@@ -18,7 +18,13 @@ on:
         default: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
+
   prepare-release:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write

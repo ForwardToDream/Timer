@@ -7,9 +7,31 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
+use tokio::sync::{mpsc, oneshot};
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Native callbacks only enqueue work. A single consumer orders transitions and
+/// keeps blocking WebView creation and screen sampling off the UI thread.
+pub fn enqueue(app: &AppHandle, job: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    let _ = app.state::<AppState>().jobs.send(Box::new(move || job(&handle)));
+}
+
+pub async fn run_action<T: Send + 'static>(
+    app: &AppHandle,
+    job: impl FnOnce(&AppHandle) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let (reply, result) = oneshot::channel();
+    enqueue(app, move |app| {
+        let _ = reply.send(job(app));
+    });
+    result.await.map_err(|_| "Action interrupted".to_string())?
+}
 
 /// Encapsulated shared application state (Layer 1).
 pub struct AppState {
+    jobs: mpsc::UnboundedSender<Job>,
     timer: SharedTimer,
     config_path: PathBuf,
     notes_path: PathBuf,
@@ -32,7 +54,16 @@ impl AppState {
     ) -> Self {
         let notes_path = config_path.with_file_name("notes.json");
         let notes = load_notes(&notes_path);
+        let (jobs, mut receiver) = mpsc::unbounded_channel::<Job>();
+        tauri::async_runtime::spawn(async move {
+            while let Some(job) = receiver.recv().await {
+                if let Err(error) = tauri::async_runtime::spawn_blocking(job).await {
+                    eprintln!("Action failed: {error}");
+                }
+            }
+        });
         Self {
+            jobs,
             timer: Arc::new(Mutex::new(engine)),
             config_path,
             notes_path,

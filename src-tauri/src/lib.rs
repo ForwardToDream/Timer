@@ -30,29 +30,24 @@ use tray::TrayAction;
 use upgrade::{check_version_upgraded, ExeFingerprint};
 
 fn dispatch_tray_action(app: &AppHandle, action: TrayAction) {
-    match action {
-        TrayAction::ToggleMenu(anchor) => {
-            windows::toggle_tray_menu(app, anchor.map(|a| (a.x, a.y, a.is_physical)));
+    state::enqueue(app, move |app| {
+        let result = match action {
+            TrayAction::ToggleMenu(anchor) => {
+                windows::toggle_tray_menu(app, anchor.map(|a| (a.x, a.y, a.is_physical)));
+                return;
+            }
+            TrayAction::TogglePause => actions::toggle_pause(app).map(|_| ()),
+            TrayAction::BreakNow => actions::start_break_now(app).map(|_| ()),
+            TrayAction::SkipPhase => actions::skip_phase(app, false).map(|_| ()),
+            TrayAction::ResetCycle => actions::reset_cycle(app).map(|_| ()),
+            TrayAction::OpenSettings => windows::open_settings_window(app),
+            TrayAction::Quit => return actions::request_quit(app),
+        };
+        if let Err(error) = result {
+            tray::report_failure(app, &error);
+            tray::sync_tray(app, &actions::current_snapshot(app));
         }
-        TrayAction::TogglePause => {
-            let _ = actions::toggle_pause(app);
-        }
-        TrayAction::BreakNow => {
-            actions::start_break_now(app);
-        }
-        TrayAction::SkipPhase => {
-            let _ = actions::skip_phase(app, false);
-        }
-        TrayAction::ResetCycle => {
-            let _ = actions::reset_cycle(app);
-        }
-        TrayAction::OpenSettings => {
-            windows::open_settings_window(app);
-        }
-        TrayAction::Quit => {
-            actions::request_quit(app);
-        }
-    }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -64,7 +59,7 @@ pub fn run() {
                 state.set_quitting(true);
                 app.restart();
             }
-            windows::open_settings_window(app);
+            state::enqueue(app, |app| { let _ = windows::open_settings_window(app); });
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -125,7 +120,7 @@ pub fn run() {
 
             let launched_by_autostart = std::env::args().any(|a| a == "--autostart");
             if !launched_by_autostart {
-                windows::open_settings_window(&handle);
+                windows::open_settings_window(&handle)?;
             }
 
             Ok(())

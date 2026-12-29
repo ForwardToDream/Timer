@@ -2,7 +2,7 @@ use crate::actions;
 use crate::audio;
 use crate::config::AppConfig;
 use crate::notes::NotesSnapshot;
-use crate::state::AppState;
+use crate::state::{run_action, AppState};
 use crate::timer::TimerSnapshot;
 use crate::windows;
 use tauri::{AppHandle, Manager};
@@ -18,48 +18,47 @@ pub fn get_config(app: AppHandle) -> AppConfig {
 }
 
 #[tauri::command]
-pub fn update_config(app: AppHandle, config: AppConfig) -> Result<AppConfig, String> {
-    actions::update_config(&app, config)
+pub async fn update_config(app: AppHandle, config: AppConfig) -> Result<AppConfig, String> {
+    run_action(&app, move |app| actions::update_config(app, config)).await
 }
 
 #[tauri::command]
-pub fn toggle_pause(app: AppHandle) -> Result<TimerSnapshot, String> {
-    actions::toggle_pause(&app)
+pub async fn toggle_pause(app: AppHandle) -> Result<TimerSnapshot, String> {
+    run_action(&app, move |app| actions::toggle_pause(app)).await
 }
 
 #[tauri::command]
-pub fn start_break_now(app: AppHandle) -> Result<TimerSnapshot, String> {
-    Ok(actions::start_break_now(&app))
+pub async fn start_break_now(app: AppHandle) -> Result<TimerSnapshot, String> {
+    run_action(&app, move |app| actions::start_break_now(app)).await
 }
 
 #[tauri::command]
-pub fn snooze_break(
+pub async fn snooze_break(
     app: AppHandle,
     minutes: Option<u32>,
     force: Option<bool>,
 ) -> Result<TimerSnapshot, String> {
-    actions::snooze_break(&app, minutes, force.unwrap_or(false))
+    run_action(&app, move |app| actions::snooze_break(app, minutes, force.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub fn pause_break(app: AppHandle, force: Option<bool>) -> Result<TimerSnapshot, String> {
-    actions::pause_break(&app, force.unwrap_or(false))
+pub async fn pause_break(app: AppHandle, force: Option<bool>) -> Result<TimerSnapshot, String> {
+    run_action(&app, move |app| actions::pause_break(app, force.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub fn skip_phase(app: AppHandle, force: Option<bool>) -> Result<TimerSnapshot, String> {
-    actions::skip_phase(&app, force.unwrap_or(false))
+pub async fn skip_phase(app: AppHandle, force: Option<bool>) -> Result<TimerSnapshot, String> {
+    run_action(&app, move |app| actions::skip_phase(app, force.unwrap_or(false))).await
 }
 
 #[tauri::command]
-pub fn reset_cycle(app: AppHandle) -> Result<TimerSnapshot, String> {
-    actions::reset_cycle(&app)
+pub async fn reset_cycle(app: AppHandle) -> Result<TimerSnapshot, String> {
+    run_action(&app, move |app| actions::reset_cycle(app)).await
 }
 
 #[tauri::command]
-pub fn preview_break(app: AppHandle) -> Result<(), String> {
-    windows::open_break_overlays(&app, true);
-    Ok(())
+pub async fn preview_break(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| windows::open_break_overlays(app, true)).await
 }
 
 #[tauri::command]
@@ -79,15 +78,21 @@ pub fn break_enter_fullscreen(app: AppHandle, window: tauri::WebviewWindow) -> R
 }
 
 #[tauri::command]
-pub fn close_settings(app: AppHandle) -> Result<(), String> {
-    windows::close_settings_window(&app);
-    Ok(())
+pub async fn close_settings(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| {
+        windows::close_settings_window(app);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
-pub fn close_preview(app: AppHandle) -> Result<(), String> {
-    windows::close_break_overlays(&app);
-    Ok(())
+pub async fn close_preview(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| {
+        if app.state::<AppState>().is_preview() {
+            windows::close_break_overlays(app);
+        }
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
@@ -102,31 +107,34 @@ pub fn get_notes(app: AppHandle) -> NotesSnapshot {
 }
 
 #[tauri::command]
-pub fn set_note_mode(app: AppHandle, mode: String) -> Result<NotesSnapshot, String> {
-    actions::set_note_mode(&app, &mode)
+pub async fn set_note_mode(app: AppHandle, mode: String) -> Result<NotesSnapshot, String> {
+    run_action(&app, move |app| actions::set_note_mode(app, &mode)).await
 }
 
 #[tauri::command]
-pub fn save_parked_note(app: AppHandle, text: String) -> Result<NotesSnapshot, String> {
-    actions::save_parked_note(&app, text)
+pub async fn save_parked_note(app: AppHandle, text: String) -> Result<NotesSnapshot, String> {
+    run_action(&app, move |app| actions::save_parked_note(app, text)).await
 }
 
 #[tauri::command]
-pub fn close_note_window(app: AppHandle) -> Result<(), String> {
-    actions::close_note(&app);
-    Ok(())
+pub async fn close_note_window(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| {
+        actions::close_note(app);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]
-pub fn open_settings(app: AppHandle) -> Result<(), String> {
-    windows::open_settings_window(&app);
-    Ok(())
+pub async fn open_settings(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| windows::open_settings_window(app)).await
 }
 
 #[tauri::command]
-pub fn close_tray_menu(app: AppHandle) -> Result<(), String> {
-    windows::close_tray_menu(&app);
-    Ok(())
+pub async fn close_tray_menu(app: AppHandle) -> Result<(), String> {
+    run_action(&app, |app| {
+        windows::close_tray_menu(app);
+        Ok(())
+    }).await
 }
 
 #[tauri::command]

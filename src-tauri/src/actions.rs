@@ -1,7 +1,7 @@
 use crate::config::{save_atomic, AppConfig};
 use crate::notes::{NoteWindowMode, NotesSnapshot};
 use crate::state::AppState;
-use crate::timer::{Phase, TimerSnapshot};
+use crate::timer::{Phase, TimerEngine, TimerSnapshot};
 use crate::{tray, windows};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
@@ -17,19 +17,16 @@ pub fn current_snapshot(app: &AppHandle) -> TimerSnapshot {
 
 pub fn toggle_pause(app: &AppHandle) -> Result<TimerSnapshot, String> {
     let state = app.state::<AppState>();
-    let (phase, paused) = state.with_timer_mut(|engine| {
-        let paused = engine.toggle_pause().map_err(|e| e.to_string())?;
-        Ok::<_, String>((engine.phase, paused))
-    })?;
+    let previous = state.with_timer(|engine| engine.clone());
+    let paused = state.with_timer_mut(|engine| engine.toggle_pause().map_err(str::to_owned))?;
+    let phase = previous.phase;
 
     match phase {
         Phase::Breaking => {
             if paused {
-                windows::close_break_overlays(app);
-                windows::open_floating_pill(app);
+                show_pill(app, previous)?;
             } else {
-                windows::close_floating_pill(app);
-                windows::open_break_overlays(app, false);
+                windows::show_break(app, previous)?;
             }
         }
         Phase::Working => {
@@ -46,15 +43,14 @@ pub fn toggle_pause(app: &AppHandle) -> Result<TimerSnapshot, String> {
     Ok(snap)
 }
 
-pub fn start_break_now(app: &AppHandle) -> TimerSnapshot {
+pub fn start_break_now(app: &AppHandle) -> Result<TimerSnapshot, String> {
     let state = app.state::<AppState>();
-    state.with_timer_mut(|engine| engine.start_break_now());
-    windows::close_ambient_orb(app);
-    windows::close_floating_pill(app);
-    windows::open_break_overlays(app, false);
+    let previous = state.with_timer(|engine| engine.clone());
+    state.with_timer_mut(TimerEngine::request_break_now);
+    windows::show_break(app, previous)?;
     let snap = state.snapshot();
     broadcast(app, &snap);
-    snap
+    Ok(snap)
 }
 
 pub fn snooze_break(
@@ -72,15 +68,24 @@ pub fn snooze_break(
     Ok(snap)
 }
 
+fn show_pill(app: &AppHandle, previous: TimerEngine) -> Result<(), String> {
+    windows::open_floating_pill(app).map_err(|error| {
+        app.state::<AppState>().with_timer_mut(|engine| *engine = previous);
+        error
+    })?;
+    windows::close_break_overlays(app);
+    Ok(())
+}
+
 pub fn pause_break(app: &AppHandle, force: bool) -> Result<TimerSnapshot, String> {
     let state = app.state::<AppState>();
+    let previous = state.with_timer(|engine| engine.clone());
     state.with_timer_mut(|engine| {
         engine
             .pause_and_close_break(force)
             .map_err(|e| e.to_string())
     })?;
-    windows::close_break_overlays(app);
-    windows::open_floating_pill(app);
+    show_pill(app, previous)?;
     let snap = state.snapshot();
     broadcast(app, &snap);
     Ok(snap)
@@ -88,14 +93,15 @@ pub fn pause_break(app: &AppHandle, force: bool) -> Result<TimerSnapshot, String
 
 pub fn skip_phase(app: &AppHandle, force: bool) -> Result<TimerSnapshot, String> {
     let state = app.state::<AppState>();
+    let previous = state.with_timer(|engine| engine.clone());
     let new_phase =
         state.with_timer_mut(|engine| engine.skip_phase(force).map_err(|e| e.to_string()))?;
-    windows::close_note_window(app);
-    windows::close_ambient_orb(app);
-    windows::close_floating_pill(app);
     match new_phase {
-        Phase::Breaking => windows::open_break_overlays(app, false),
+        Phase::Breaking => windows::show_break(app, previous)?,
         Phase::Working => {
+            windows::close_note_window(app);
+            windows::close_ambient_orb(app);
+            windows::close_floating_pill(app);
             windows::close_break_overlays(app);
             if state.has_pending_note_recall() {
                 windows::open_note_window(app, NoteWindowMode::Recall);
@@ -169,10 +175,11 @@ pub fn get_notes(app: &AppHandle) -> NotesSnapshot {
 pub fn set_note_mode(app: &AppHandle, mode_str: &str) -> Result<NotesSnapshot, String> {
     let mode = NoteWindowMode::parse(mode_str).ok_or_else(|| format!("invalid note mode: {mode_str}"))?;
     let state = app.state::<AppState>();
+    let previous = state.with_timer(|engine| engine.clone());
     let triggered_break = state.with_timer_mut(|e| e.set_break_hold(mode == NoteWindowMode::Compose));
 
     if triggered_break {
-        windows::open_break_overlays(app, false);
+        windows::show_break(app, previous)?;
     } else {
         windows::open_note_window(app, mode);
     }
@@ -185,10 +192,11 @@ pub fn set_note_mode(app: &AppHandle, mode_str: &str) -> Result<NotesSnapshot, S
 pub fn save_parked_note(app: &AppHandle, text: String) -> Result<NotesSnapshot, String> {
     let state = app.state::<AppState>();
     let notes_snap = state.save_parked_note(&text)?;
+    let previous = state.with_timer(|engine| engine.clone());
     let triggered_break = state.with_timer_mut(|e| e.set_break_hold(false));
 
     if triggered_break {
-        windows::open_break_overlays(app, false);
+        windows::show_break(app, previous)?;
     } else {
         windows::close_note_window(app);
     }
@@ -204,9 +212,10 @@ pub fn close_note(app: &AppHandle) {
     if mode == NoteWindowMode::Recall {
         state.dismiss_note_recall();
     }
+    let previous = state.with_timer(|engine| engine.clone());
     let triggered_break = state.with_timer_mut(|e| e.set_break_hold(false));
     if triggered_break {
-        windows::open_break_overlays(app, false);
+        let _ = windows::show_break(app, previous);
     } else {
         windows::close_note_window(app);
     }

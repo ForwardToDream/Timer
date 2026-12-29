@@ -257,6 +257,15 @@ impl TimerEngine {
         Ok(self.paused)
     }
 
+    /// A repeated command brings the current break forward without restarting its cooldown.
+    pub fn request_break_now(&mut self) {
+        if self.phase == Phase::Working {
+            self.start_break_now();
+        } else {
+            self.paused = false;
+        }
+    }
+
     pub fn start_break_now(&mut self) {
         self.phase = Phase::Breaking;
         let secs = self.config.break_minutes * 60;
@@ -466,6 +475,23 @@ mod tests {
         assert_eq!(engine.phase, Phase::Working);
         assert_eq!(engine.cycles_completed, 1);
         assert_eq!(engine.remaining_secs, 120);
+        assert_eq!(engine.cooldown_remaining_secs(), 0);
+    }
+
+    #[test]
+    fn repeated_break_requests_preserve_elapsed_time_and_resume_paused_breaks() {
+        let mut engine = TimerEngine::new(test_config());
+        engine.request_break_now();
+        engine.tick();
+        engine.request_break_now();
+        assert_eq!(engine.break_elapsed_secs, 1);
+        assert_eq!(engine.cooldown_remaining_secs(), BREAK_COOLDOWN_SECS - 1);
+        advance_cooldown(&mut engine);
+        engine.toggle_pause().unwrap();
+        let remaining = engine.remaining_secs;
+        engine.request_break_now();
+        assert!(!engine.paused);
+        assert_eq!(engine.remaining_secs, remaining);
         assert_eq!(engine.cooldown_remaining_secs(), 0);
     }
 
