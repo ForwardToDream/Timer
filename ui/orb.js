@@ -1,0 +1,146 @@
+(() => {
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const { applyEffectiveTheme, computeBreath, ICONS } = window.RestPulseShared;
+
+  const RADIUS = 34;
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+  const BREATH_PERIOD = 10.0; // 4s inhale / 6s exhale HRV resonance
+  const MICRO_TOTAL_SECS = 20;
+
+  const orbHalo = document.getElementById("orbHalo");
+  const orbArc = document.getElementById("orbArc");
+  const orbArcGlow = document.getElementById("orbArcGlow");
+  const orbTip = document.getElementById("orbTip");
+  const orbTipGlow = document.getElementById("orbTipGlow");
+  const orbGlyph = document.getElementById("orbGlyph");
+  const orbGlyphIcon = document.getElementById("orbGlyphIcon");
+
+  orbArc.style.strokeDasharray = `${CIRCUMFERENCE}`;
+  orbArcGlow.style.strokeDasharray = `${CIRCUMFERENCE}`;
+
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  let targetRatio = 1.0;
+  let smoothRatio = 1.0;
+  let lastSnapTs = performance.now();
+  let totalWindowSecs = 60;
+  let currentMode = "prebreak";
+  let elapsed = 0;
+  let lastFrameTs = 0;
+  let rafId = null;
+
+  function renderRatio(ratio) {
+    const clamped = Math.min(1, Math.max(0, ratio));
+    const offset = CIRCUMFERENCE * (1 - clamped);
+    orbArc.style.strokeDashoffset = offset.toFixed(2);
+    orbArcGlow.style.strokeDashoffset = offset.toFixed(2);
+
+    const visible = clamped > 0.005;
+    orbTip.style.opacity = visible ? "1" : "0";
+    orbTipGlow.style.opacity = visible ? "1" : "0";
+    if (visible) {
+      const angle = clamped * Math.PI * 2;
+      const x = (40 + RADIUS * Math.cos(angle)).toFixed(2);
+      const y = (40 + RADIUS * Math.sin(angle)).toFixed(2);
+      orbTip.setAttribute("cx", x);
+      orbTip.setAttribute("cy", y);
+      orbTipGlow.setAttribute("cx", x);
+      orbTipGlow.setAttribute("cy", y);
+    }
+  }
+
+  function applySnapshot(snap) {
+    applyEffectiveTheme({
+      theme: snap.theme,
+      resolvedTheme: snap.resolved_theme,
+      ambientRgb: snap.ambient_rgb,
+      ambientLuminance: snap.ambient_luminance,
+      adaptiveEnabled: snap.adaptive_luminance,
+    });
+
+    const microSecs = Math.max(0, Number(snap.micro_break_remaining_secs) || 0);
+    const isMicro = snap.phase === "working" && microSecs > 0;
+    currentMode = isMicro ? "micro" : "prebreak";
+    orbGlyphIcon.innerHTML = isMicro ? ICONS.eye : ICONS.droplet;
+    document.documentElement.setAttribute("data-orb-mode", currentMode);
+
+    if (isMicro) {
+      totalWindowSecs = MICRO_TOTAL_SECS;
+      targetRatio = Math.min(1, Math.max(0, microSecs / MICRO_TOTAL_SECS));
+    } else {
+      const lead = Math.max(10, Number(snap.pre_break_notify_secs) || 60);
+      totalWindowSecs = lead;
+      targetRatio = Math.min(1, Math.max(0, snap.remaining_secs / lead));
+    }
+
+    lastSnapTs = performance.now();
+    if (Math.abs(smoothRatio - targetRatio) > 0.12 || reducedMotionQuery.matches) {
+      smoothRatio = targetRatio;
+      renderRatio(smoothRatio);
+    }
+  }
+
+  function tick(ts) {
+    if (!lastFrameTs) lastFrameTs = ts;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000));
+    lastFrameTs = ts;
+    elapsed += dt;
+
+    // Smooth continuous liquid glide between 1-second timer ticks
+    const sinceSnap = Math.min(1.1, (ts - lastSnapTs) / 1000);
+    const predicted = Math.max(0, targetRatio - sinceSnap / Math.max(1, totalWindowSecs));
+    smoothRatio += (predicted - smoothRatio) * Math.min(1, dt * 8);
+    renderRatio(smoothRatio);
+
+    // 4s inhale / 6s exhale subtle ambient halo & glyph breath
+    const breath = computeBreath(elapsed, BREATH_PERIOD);
+
+    orbHalo.style.transform = `scale(${(0.92 + breath * 0.16).toFixed(3)})`;
+    orbHalo.style.opacity = (0.52 + breath * 0.46).toFixed(3);
+    orbGlyph.style.opacity = (0.64 + breath * 0.30).toFixed(3);
+
+    if (!document.hidden && !reducedMotionQuery.matches) {
+      rafId = requestAnimationFrame(tick);
+    } else {
+      rafId = null;
+    }
+  }
+
+  function start() {
+    if (rafId !== null) return;
+    lastFrameTs = 0;
+    if (reducedMotionQuery.matches) {
+      renderRatio(smoothRatio);
+      return;
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else if (!document.hidden) {
+      start();
+    }
+  });
+
+  async function init() {
+    await listen("timer:tick", (event) => {
+      if (event && event.payload) {
+        applySnapshot(event.payload);
+      }
+    });
+
+    try {
+      const snap = await invoke("get_state");
+      applySnapshot(snap);
+    } catch (err) {
+      console.error("failed to hydrate ambient orb:", err);
+    }
+    start();
+  }
+
+  init();
+})();

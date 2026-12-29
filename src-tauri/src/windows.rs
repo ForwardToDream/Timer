@@ -1,0 +1,459 @@
+use crate::config::save_atomic;
+use crate::luminance::{self, SampleRegion};
+use crate::notes::NoteWindowMode;
+use crate::state::AppState;
+use crate::theme;
+use crate::timer::{Phase, TimerSnapshot};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+use tauri::{
+    window::Color, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
+};
+
+fn to_color((r, g, b, a): (u8, u8, u8, u8)) -> Color {
+    Color(r, g, b, a)
+}
+
+/// Sync cached OS dark-mode state from Tauri's native window theme API (zero subprocesses)
+/// and clear stale WebView caches once after an app version upgrade.
+fn sync_system_theme(app: &AppHandle, win: &tauri::WebviewWindow) {
+    let state = app.state::<AppState>();
+    if state.take_needs_cache_clear() {
+        let _ = win.clear_all_browsing_data();
+    }
+    if let Ok(t) = win.theme() {
+        state.set_system_dark(matches!(t, Theme::Dark));
+    }
+}
+
+fn primary_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
+    app.primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| app.available_monitors().ok().and_then(|mut m| m.drain(..).next()))
+}
+
+pub fn emit_tick_if_windows_open(app: &AppHandle, snap: &TimerSnapshot) {
+    if !app.webview_windows().is_empty() {
+        let _ = app.emit("timer:tick", snap);
+    }
+}
+
+pub fn open_settings_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return;
+    }
+
+    let state = app.state::<AppState>();
+    let (adaptive_enabled, theme_mode) = state.with_timer(|e| (e.config.adaptive_luminance, e.config.theme));
+    let sample = luminance::sample_ambient(adaptive_enabled);
+    state.set_ambient_sample(sample);
+    let is_dark = theme::resolve_break_is_dark(
+        theme_mode,
+        sample.map(|s| s.luminance),
+        state.system_dark(),
+    );
+
+    let win_w = 420.0;
+    let win_h = primary_monitor(app)
+        .map(|m| {
+            let logical_h = m.size().to_logical::<f64>(m.scale_factor()).height;
+            768.0_f64.min((logical_h - 72.0).max(520.0))
+        })
+        .unwrap_or(768.0);
+
+    if let Ok(win) = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("RestPulse")
+        .inner_size(win_w, win_h)
+        .min_inner_size(win_w, win_h)
+        .max_inner_size(win_w, win_h)
+        .background_color(to_color(theme::settings_bg_rgba(is_dark)))
+        .decorations(false)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .zoom_hotkeys_enabled(false)
+        .center()
+        .build()
+    {
+        sync_system_theme(app, &win);
+        let actual_dark = theme::resolve_break_is_dark(
+            theme_mode,
+            sample.map(|s| s.luminance),
+            state.system_dark(),
+        );
+        if actual_dark != is_dark {
+            let _ = win.set_background_color(Some(to_color(theme::settings_bg_rgba(actual_dark))));
+        }
+        let app_handle = app.clone();
+        win.on_window_event(move |event| {
+            if let WindowEvent::ThemeChanged(t) = event {
+                let st = app_handle.state::<AppState>();
+                st.set_system_dark(matches!(t, Theme::Dark));
+                let snap = st.snapshot();
+                emit_tick_if_windows_open(&app_handle, &snap);
+            }
+        });
+        let _ = win.set_focus();
+    }
+}
+
+pub fn close_settings_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.destroy();
+    }
+}
+
+pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
+    close_note_window(app);
+    close_ambient_orb(app);
+    close_floating_pill(app);
+    close_break_overlays(app);
+
+    let state = app.state::<AppState>();
+    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+
+    let sampled = luminance::sample_ambient(adaptive_enabled);
+    state.set_ambient_sample(sampled);
+    state.set_preview(is_preview);
+
+    // Unified cross-platform two-stage entrance:
+    // Stage 1 opens as a transparent maximized workarea layer (never combining
+    // .transparent(true) with .fullscreen(true) so GNOME Mutter never draws a
+    // solid black curtain) while the center Ripple Bloom expands over the live desktop.
+    // Stage 2 promotes to opaque fullscreen once coverage hits 100% via `enter_break_fullscreen`.
+    let mut builder = WebviewWindowBuilder::new(app, "break-0", WebviewUrl::App("break.html".into()))
+        .title("RestPulse")
+        .visible(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .maximized(true)
+        .minimizable(false)
+        .maximizable(false)
+        .zoom_hotkeys_enabled(false)
+        .focused(true);
+
+    if let Some(m) = primary_monitor(app) {
+        let size = m.size().to_logical::<f64>(m.scale_factor());
+        builder = builder.inner_size(size.width, size.height);
+    }
+
+    if let Ok(win) = builder.build() {
+        sync_system_theme(app, &win);
+        let app_handle = app.clone();
+        win.on_window_event(move |event| {
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let state = app_handle.state::<AppState>();
+                    if is_preview || state.is_quitting() {
+                        return;
+                    }
+                    let blocked = state.with_timer(|e| e.phase == Phase::Breaking && !e.paused);
+                    if blocked {
+                        api.prevent_close();
+                    }
+                }
+                WindowEvent::ThemeChanged(t) => {
+                    app_handle
+                        .state::<AppState>()
+                        .set_system_dark(matches!(t, Theme::Dark));
+                }
+                _ => {}
+            }
+        });
+        let win_fallback = win.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+            if !win_fallback.is_visible().unwrap_or(true) {
+                let _ = win_fallback.show();
+                let _ = win_fallback.set_focus();
+            }
+        });
+    }
+}
+
+pub fn enter_break_fullscreen(app: &AppHandle, window: &tauri::WebviewWindow) {
+    sync_system_theme(app, window);
+    let state = app.state::<AppState>();
+    let theme_mode = state.with_timer(|e| e.config.theme);
+    let sample = state.ambient_sample();
+    let is_dark = theme::resolve_break_is_dark(
+        theme_mode,
+        sample.map(|s| s.luminance),
+        state.system_dark(),
+    );
+    let _ = window.set_background_color(Some(to_color(theme::break_bg_rgba(is_dark))));
+    // Cross-platform Tauri API: uses native simple fullscreen (no Spaces jump) on macOS
+    // and falls back to standard fullscreen on Windows & Linux.
+    let _ = window.set_simple_fullscreen(true);
+    let _ = window.set_focus();
+}
+
+pub fn close_break_overlays(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state.set_preview(false);
+    state.set_ambient_sample(None);
+
+    for (label, win) in app.webview_windows() {
+        if label.starts_with("break-") {
+            let _ = win.destroy();
+        }
+    }
+}
+
+pub fn open_ambient_orb(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
+    state.set_ambient_sample(sample);
+
+    if let Some(win) = app.get_webview_window("orb") {
+        let _ = win.show();
+        let _ = win.set_ignore_cursor_events(true);
+        return;
+    }
+
+    // Unified cross-platform click-through layer: maximized (non-fullscreen,
+    // resizable so Wayland/Mutter honours maximize) transparent workarea window.
+    // Pins the 76px pocket-watch orb at top-right cleanly across Windows, macOS,
+    // Linux X11, and Linux Wayland with one shared code path and zero black curtain.
+    let builder = WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into()))
+        .title("RestPulse")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .resizable(true)
+        .maximized(true)
+        .minimizable(false)
+        .maximizable(false)
+        .zoom_hotkeys_enabled(false)
+        .focused(false);
+
+    if let Ok(win) = builder.build() {
+        sync_system_theme(app, &win);
+        // Call after window build/realization to avoid Linux GTK unrealized-window panic.
+        let _ = win.set_ignore_cursor_events(true);
+        let win_retry = win.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+            let _ = win_retry.set_ignore_cursor_events(true);
+        });
+    }
+}
+
+pub fn close_ambient_orb(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("orb") {
+        let _ = win.destroy();
+    }
+}
+
+pub fn open_floating_pill(app: &AppHandle) {
+    close_ambient_orb(app);
+    let state = app.state::<AppState>();
+    let (adaptive_enabled, saved_pos) =
+        state.with_timer(|e| (e.config.adaptive_luminance, e.config.pill_position));
+    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::BottomRight);
+    state.set_ambient_sample(sample);
+
+    if let Some(win) = app.get_webview_window("pill") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        return;
+    }
+
+    let pill_w = 196.0;
+    let pill_h = 50.0;
+
+    let mut builder = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into()))
+        .title("RestPulse")
+        .inner_size(pill_w, pill_h)
+        .min_inner_size(pill_w, pill_h)
+        .max_inner_size(pill_w, pill_h)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .maximizable(false)
+        .minimizable(false)
+        .zoom_hotkeys_enabled(false)
+        .focused(false);
+
+    let mut initial_pos: Option<(i32, i32)> = None;
+    if let Some(m) = primary_monitor(app) {
+        let scale = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(scale);
+        let size = m.size().to_logical::<f64>(scale);
+        let max_x = pos.x + (size.width - pill_w - 8.0).max(0.0);
+        let max_y = pos.y + (size.height - pill_h - 8.0).max(0.0);
+        // Default to bottom-right corner; restore user-dragged position clamped to monitor bounds.
+        let (x, y) = match saved_pos {
+            Some((sx, sy)) => (
+                (sx as f64).clamp(pos.x, max_x),
+                (sy as f64).clamp(pos.y, max_y),
+            ),
+            None => (
+                pos.x + (size.width - pill_w - 24.0).max(0.0),
+                pos.y + (size.height - pill_h - 68.0).max(0.0),
+            ),
+        };
+        initial_pos = Some((x.round() as i32, y.round() as i32));
+        builder = builder.position(x, y);
+    }
+
+    if let Ok(win) = builder.build() {
+        sync_system_theme(app, &win);
+
+        // Debounced drag-position persistence: never write at 60Hz while dragging;
+        // persist once 600ms after the user finishes moving the pill.
+        let app_handle = app.clone();
+        let win_handle = win.clone();
+        let opened_at = Instant::now();
+        let move_gen = Arc::new(AtomicU64::new(0));
+
+        win.on_window_event(move |event| {
+            if let WindowEvent::Moved(phys_pos) = event {
+                if opened_at.elapsed() < Duration::from_millis(400) {
+                    return;
+                }
+                let scale = win_handle.scale_factor().unwrap_or(1.0);
+                let logical = phys_pos.to_logical::<f64>(scale);
+                let next_pos = (logical.x.round() as i32, logical.y.round() as i32);
+                if Some(next_pos) == initial_pos {
+                    return;
+                }
+
+                let gen = move_gen.fetch_add(1, Ordering::SeqCst) + 1;
+                let gen_ref = Arc::clone(&move_gen);
+                let app_ref = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    if gen_ref.load(Ordering::SeqCst) != gen {
+                        return;
+                    }
+                    let state = app_ref.state::<AppState>();
+                    let cfg_path = state.config_path().clone();
+                    let updated = state.with_timer_mut(|engine| {
+                        if engine.config.pill_position == Some(next_pos) {
+                            return None;
+                        }
+                        engine.config.pill_position = Some(next_pos);
+                        Some(engine.config.clone())
+                    });
+                    if let Some(cfg) = updated {
+                        let _ = save_atomic(&cfg_path, &cfg);
+                    }
+                });
+            }
+        });
+    }
+}
+
+pub fn close_floating_pill(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("pill") {
+        let _ = win.destroy();
+    }
+}
+
+fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Option<(f64, f64)>) {
+    let (w, h, top_offset) = match mode {
+        NoteWindowMode::Trigger => (114.0, 38.0, 118.0),
+        NoteWindowMode::Compose => (304.0, 192.0, 118.0),
+        NoteWindowMode::Recall => (304.0, 210.0, 44.0),
+    };
+    let pos = primary_monitor(app).map(|m| {
+        let scale = m.scale_factor();
+        let p = m.position().to_logical::<f64>(scale);
+        let s = m.size().to_logical::<f64>(scale);
+        let x = p.x + (s.width - w - 18.0).max(0.0);
+        let y = p.y + top_offset;
+        (x, y)
+    });
+    (w, h, pos)
+}
+
+pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
+    let state = app.state::<AppState>();
+    state.set_note_mode(mode);
+    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
+    state.set_ambient_sample(sample);
+
+    let (w, h, pos) = note_window_geometry(app, mode);
+
+    if let Some(win) = app.get_webview_window("note") {
+        let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
+        let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
+        let _ = win.set_size(LogicalSize::new(w, h));
+        if let Some((x, y)) = pos {
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        }
+        let _ = win.show();
+        if mode == NoteWindowMode::Compose {
+            let _ = win.set_focus();
+        }
+        let _ = app.emit("note:update", state.notes_snapshot());
+        return;
+    }
+
+    let mut builder = WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
+        .title("RestPulse")
+        .inner_size(w, h)
+        .min_inner_size(w, h)
+        .max_inner_size(w, h)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .zoom_hotkeys_enabled(false)
+        .focused(mode == NoteWindowMode::Compose);
+
+    if let Some((x, y)) = pos {
+        builder = builder.position(x, y);
+    }
+
+    if let Ok(win) = builder.build() {
+        sync_system_theme(app, &win);
+        if mode == NoteWindowMode::Compose {
+            let _ = win.set_focus();
+        }
+        // Release break_hold automatically if the OS/user closes the note window directly.
+        let app_handle = app.clone();
+        win.on_window_event(move |event| {
+            if let WindowEvent::Destroyed = event {
+                let st = app_handle.state::<AppState>();
+                let triggered = st.with_timer_mut(|e| e.set_break_hold(false));
+                if triggered {
+                    open_break_overlays(&app_handle, false);
+                }
+            }
+        });
+    }
+}
+
+pub fn close_note_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("note") {
+        let _ = win.destroy();
+    }
+}

@@ -1,0 +1,308 @@
+name: Build Cross-Platform Releases
+
+on:
+  # Auto-release on `refs/heads/main` only for minor/major versions (`X.Y.0`, e.g. 0.4.0).
+  # Patch versions (`X.Y.Z`, Z > 0) stay code-only on push and release on demand via
+  # `workflow_dispatch` on `main`. Keeping all builds on `refs/heads/main` guarantees warm
+  # cache hits and zero orphaned tag caches.
+  push:
+    branches:
+      - main
+    paths:
+      - "src-tauri/tauri.conf.json"
+  workflow_dispatch:
+    inputs:
+      clean_caches:
+        description: "Purge all existing caches before building"
+        type: boolean
+        default: false
+
+jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      should_release: ${{ steps.release.outputs.should_release }}
+      release_id: ${{ steps.release.outputs.release_id }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check version and ensure tag + draft release exist
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          TAG="v${VERSION}"
+
+          TAG_EXISTS=false
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_EXISTS=true
+          fi
+
+          # On `push` to `main`:
+          # 1. Only auto-release minor/major milestones (`X.Y.0`, patch == 0).
+          # 2. Skip if tag `v${VERSION}` already exists (non-release edit to tauri.conf.json).
+          # Manual `workflow_dispatch` always builds & releases any version (including `X.Y.Z`).
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
+              echo "Patch version ${VERSION} does not auto-release on push; use workflow_dispatch to release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ "${TAG_EXISTS}" = "true" ]; then
+              echo "Tag ${TAG} already exists; skipping release build."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          if [ "${TAG_EXISTS}" = "false" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -X POST \
+              -f ref="refs/tags/${TAG}" \
+              -f sha="${GITHUB_SHA}" >/dev/null
+          fi
+
+          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1 || true)
+
+          if [ -z "${RELEASE_ID}" ]; then
+            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+              -X POST \
+              -f tag_name="${TAG}" \
+              -f target_commitish="${GITHUB_SHA}" \
+              -f name="RestPulse ${TAG}" \
+              -f body="Windows / macOS / Ubuntu / Fedora / Arch Linux" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq .id)
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Prune orphaned and superseded Actions caches
+        if: steps.release.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLEAN_ALL: ${{ inputs.clean_caches || false }}
+        run: |
+          # Collect all caches across pages (at most a few hundred)
+          CACHES=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
+            --jq '.actions_caches[]' | jq -s '.')
+
+          if [ "${CLEAN_ALL}" = "true" ]; then
+            IDS=$(echo "${CACHES}" | jq -r '.[].id')
+          else
+            # 1. Delete all orphaned caches outside `refs/heads/main` (e.g. legacy `refs/tags/*`).
+            # 2. On `refs/heads/main`, keep only the newest cache per platform key prefix.
+            IDS=$(echo "${CACHES}" | jq -r '
+              . as $all |
+              (
+                ($all | map(select(.ref != "refs/heads/main") | .id)) +
+                ($all
+                  | map(select(.ref == "refs/heads/main"))
+                  | group_by(.key | sub("(-[0-9a-f]{8,})+$"; ""))
+                  | map(sort_by(.last_accessed_at) | reverse | .[1:] | map(.id))
+                  | flatten)
+              ) | unique[]
+            ')
+          fi
+
+          DELETED=0
+          for ID in ${IDS}; do
+            if gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/${ID}" >/dev/null 2>&1; then
+              DELETED=$((DELETED + 1))
+            fi
+          done
+          echo "Pruned ${DELETED} stale/orphaned cache entries."
+
+  build:
+    needs: [prepare-release]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-24.04
+            target: ""
+            cache_key: "ubuntu-24.04"
+            args: ""
+          - platform: windows-latest
+            target: ""
+            cache_key: "windows-latest"
+            args: ""
+          - platform: macos-latest
+            target: "aarch64-apple-darwin,x86_64-apple-darwin"
+            cache_key: "macos-universal"
+            args: "--target universal-apple-darwin"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            lld \
+            patchelf \
+            rpm \
+            xdg-utils
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: "restpulse-${{ matrix.cache_key }}"
+
+      - name: Cache npm for Tauri CLI
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-tauri-cli-${{ runner.os }}-v2
+          restore-keys: npm-tauri-cli-${{ runner.os }}-
+
+      - name: Install tauri-cli
+        run: npm install -g --prefer-offline --no-audit --no-fund @tauri-apps/cli@2
+
+      - name: Build Tauri bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          RUSTFLAGS: ${{ matrix.platform == 'ubuntu-24.04' && '-C link-arg=-fuse-ld=lld' || '' }}
+        with:
+          projectPath: .
+          releaseId: ${{ needs.prepare-release.outputs.release_id }}
+          tauriScript: "tauri"
+          args: ${{ matrix.args }}
+
+  build-arch:
+    needs: [prepare-release]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Compute dependency-only Cargo.lock hash
+        id: arch-hash
+        run: |
+          # Strip the local `restpulse` package block so app version bumps reuse the exact cache.
+          DEPS_HASH=$(awk 'BEGIN{RS=""} !/name = "restpulse"/' src-tauri/Cargo.lock | sha256sum | cut -c1-16)
+          echo "deps_hash=${DEPS_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Arch Cargo dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            /tmp/arch-cargo/registry/index
+            /tmp/arch-cargo/registry/cache
+            /tmp/arch-cargo/git/db
+            /tmp/arch-target/release/deps
+            /tmp/arch-target/release/build
+            /tmp/arch-target/release/.fingerprint
+          key: arch-rust-v2-${{ steps.arch-hash.outputs.deps_hash }}
+          restore-keys: |
+            arch-rust-v2-
+
+      - name: Install Arch build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            rust \
+            lld \
+            webkit2gtk-4.1 \
+            gtk3 \
+            libayatana-appindicator \
+            librsvg \
+            xdotool \
+            openssl \
+            github-cli \
+            jq
+
+      - name: Build Arch package (.pkg.tar.zst)
+        env:
+          PKG_VER: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          id -u builder >/dev/null 2>&1 || useradd -m builder
+          rm -rf /tmp/arch-build
+          mkdir -p /tmp/arch-build/src /tmp/arch-cargo /tmp/arch-target
+          cp -a ui src-tauri /tmp/arch-build/src/
+          rm -rf /tmp/arch-build/src/src-tauri/target
+
+          cat > /tmp/arch-build/PKGBUILD <<EOF
+          pkgname=restpulse
+          pkgver=${PKG_VER}
+          pkgrel=1
+          pkgdesc='Ultra-lightweight cross-platform break and hydration reminder'
+          arch=('x86_64')
+          url='https://github.com/Sightward/Timer'
+          license=('MIT')
+          depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'librsvg')
+          options=('!lto' '!debug')
+
+          build() {
+            CARGO_HOME=/tmp/arch-cargo CARGO_TARGET_DIR=/tmp/arch-target RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+              cargo build --release --manifest-path "\$startdir/src/src-tauri/Cargo.toml"
+          }
+
+          package() {
+            install -Dm755 "/tmp/arch-target/release/restpulse" "\$pkgdir/usr/bin/restpulse"
+            install -Dm644 /dev/stdin "\$pkgdir/usr/share/applications/restpulse.desktop" <<DESKTOP
+          [Desktop Entry]
+          Name=RestPulse
+          Comment=Break & Hydration Reminder
+          Exec=/usr/bin/restpulse
+          Icon=restpulse
+          Type=Application
+          Categories=Utility;
+          DESKTOP
+            install -Dm644 "\$startdir/src/src-tauri/icons/32x32.png" "\$pkgdir/usr/share/icons/hicolor/32x32/apps/restpulse.png"
+            install -Dm644 "\$startdir/src/src-tauri/icons/128x128.png" "\$pkgdir/usr/share/icons/hicolor/128x128/apps/restpulse.png"
+            install -Dm644 "\$startdir/src/src-tauri/icons/128x128@2x.png" "\$pkgdir/usr/share/icons/hicolor/256x256/apps/restpulse.png"
+          }
+          EOF
+
+          chown -R builder:builder /tmp/arch-build /tmp/arch-cargo /tmp/arch-target
+          su - builder -c "cd /tmp/arch-build && makepkg --noconfirm"
+
+          # Keep cached target pure third-party dependencies (strip local restpulse artifacts)
+          rm -rf /tmp/arch-target/release/restpulse* \
+                 /tmp/arch-target/release/deps/*restpulse* \
+                 /tmp/arch-target/release/.fingerprint/restpulse-*
+
+      - name: Upload Arch package to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          PKG=$(ls -1 /tmp/arch-build/restpulse-*.pkg.tar.zst | head -n1)
+          gh release upload "${RELEASE_TAG}" "${PKG}" --repo "${GITHUB_REPOSITORY}" --clobber

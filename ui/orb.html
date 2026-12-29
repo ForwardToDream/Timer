@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" class="orb-page" data-theme="auto">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RestPulse</title>
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/orb.css" />
+  </head>
+  <body class="orb-page">
+    <div class="orb-stage" aria-hidden="true">
+      <div class="orb-shell" id="orbShell">
+        <div class="orb-halo" id="orbHalo"></div>
+        <div class="orb-glass" id="orbGlass"></div>
+        <svg class="orb-svg" viewBox="0 0 80 80">
+          <defs>
+            <linearGradient id="orbFlowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="var(--orb-arc-start)" />
+              <stop offset="55%" stop-color="var(--orb-arc-mid)" />
+              <stop offset="100%" stop-color="var(--orb-arc-end)" />
+            </linearGradient>
+            <radialGradient id="orbTipGlowGrad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="var(--orb-arc-mid)" stop-opacity="0.82" />
+              <stop offset="55%" stop-color="var(--orb-arc-mid)" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="var(--orb-arc-mid)" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <circle class="orb-track" cx="40" cy="40" r="34" />
+          <circle class="orb-arc-glow" id="orbArcGlow" cx="40" cy="40" r="34" />
+          <circle class="orb-arc" id="orbArc" cx="40" cy="40" r="34" />
+          <circle class="orb-tip-glow" id="orbTipGlow" cx="74" cy="40" r="6.8" />
+          <circle class="orb-tip" id="orbTip" cx="74" cy="40" r="2.4" />
+        </svg>
+        <div class="orb-glyph" id="orbGlyph">
+          <svg id="orbGlyphIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <script src="chrome.js"></script>
+    <script src="shared.js"></script>
+    <script src="orb.js"></script>
+  </body>
+</html>

@@ -1,0 +1,138 @@
+/* ==================== Ambient Pocket-Watch Light Orb (76px, Click-Through) ==================== */
+html.orb-page,
+body.orb-page {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent !important;
+  pointer-events: none;
+}
+
+.orb-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.orb-shell {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 76px;
+  height: 76px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: orb-bloom-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes orb-bloom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.orb-halo {
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: var(--orb-halo);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.orb-glass {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: var(--glass-frosted);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  transition: background-color 0.4s ease, border-color 0.4s ease;
+}
+
+/* Specular crystal lens sheen */
+.orb-glass::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.05) 40%,
+    transparent 64%
+  );
+  pointer-events: none;
+}
+
+.orb-svg {
+  position: relative;
+  z-index: 2;
+  width: 76px;
+  height: 76px;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.orb-track {
+  fill: none;
+  stroke: var(--orb-track);
+  stroke-width: 1.35;
+}
+
+.orb-arc-glow {
+  fill: none;
+  stroke: url(#orbFlowGrad);
+  stroke-width: 5.2;
+  stroke-linecap: round;
+  stroke-opacity: 0.24;
+}
+
+.orb-arc {
+  fill: none;
+  stroke: url(#orbFlowGrad);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.orb-tip-glow {
+  fill: url(#orbTipGlowGrad);
+  transition: opacity 0.25s ease;
+}
+
+.orb-tip {
+  fill: var(--orb-tip-fill);
+  stroke: var(--orb-arc-mid);
+  stroke-width: 1.2;
+  transition: opacity 0.25s ease;
+}
+
+.orb-glyph {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  color: var(--orb-glyph);
+  will-change: opacity;
+}
+
+.orb-glyph svg {
+  width: 22px;
+  height: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-shell {
+    animation: none;
+  }
+}

@@ -1,0 +1,24 @@
+# src-tauri
+
+Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `tests/arch_test.py`).
+
+## Layers & Modules
+
+| Layer | Module | Responsibility |
+| :--- | :--- | :--- |
+| **0 · Pure Core** | `audio.rs` | Built-in harmonic singing-bowl PCM WAV synthesizer & native player |
+| (zero Tauri imports) | `config.rs` | `AppConfig` schema, validation bounds, atomic JSON persistence |
+| | `i18n.rs` | Embedded 15-locale bundles (`ui/locales/*.json`), OS locale resolution |
+| | `luminance.rs` | Cross-platform ambient luminance & RGB tint sampler (`AmbientSample`) |
+| | `notes.rs` | Atomic `notes.json` Thought Parking store (caps at 5 recent notes) |
+| | `theme.rs` | Pure theme & backing RGBA resolver (driven by Tauri native `win.theme()`) |
+| | `timer.rs` | Deterministic work/break/cooldown/10m micro-break state machine (`TimerEngine`) |
+| | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |
+| | `upgrade.rs` | Executable replacement fingerprint & version-upgrade WebView cache marker |
+| **1 · State** | `state.rs` | Encapsulated `AppState` & config path resolution |
+| **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, click-through orb, and 196×50 pill windows |
+| | `tray.rs` | OS tray menu & icon sync; emits `TrayAction` via injected callback |
+| **3 · App** | `actions.rs` | Single source of truth for state transitions (shared by IPC & tray) |
+| | `commands.rs` | Thin `#[tauri::command]` IPC boundary |
+| | `runner.rs` | 1s background ticker driving windows and tray |
+| **4 · Entry** | `lib.rs`, `main.rs` | App bootstrap, plugin setup, handler registration |

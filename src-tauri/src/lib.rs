@@ -1,0 +1,138 @@
+// Layer 0 — Pure domain & platform primitives (zero Tauri runtime coupling)
+mod audio;
+mod config;
+mod i18n;
+mod luminance;
+mod notes;
+mod theme;
+mod timer;
+mod tray_icon;
+mod upgrade;
+
+// Layer 1 — Shared encapsulated state
+mod state;
+
+// Layer 2 — Platform UI adapters
+mod tray;
+mod windows;
+
+// Layer 3 — Application orchestration & IPC boundary
+mod actions;
+mod commands;
+mod runner;
+
+use config::load_or_init;
+use state::{resolve_config_path, AppState};
+use tauri::{AppHandle, Manager, RunEvent};
+use tauri_plugin_autostart::ManagerExt;
+use timer::TimerEngine;
+use tray::TrayAction;
+use upgrade::{check_version_upgraded, ExeFingerprint};
+
+fn dispatch_tray_action(app: &AppHandle, action: TrayAction) {
+    match action {
+        TrayAction::TogglePause => {
+            let _ = actions::toggle_pause(app);
+        }
+        TrayAction::BreakNow => {
+            actions::start_break_now(app);
+        }
+        TrayAction::SkipPhase => {
+            let _ = actions::skip_phase(app, false);
+        }
+        TrayAction::ResetCycle => {
+            let _ = actions::reset_cycle(app);
+        }
+        TrayAction::OpenSettings => {
+            windows::open_settings_window(app);
+        }
+        TrayAction::Quit => {
+            actions::request_quit(app);
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let state = app.state::<AppState>();
+            if state.binary_upgraded_on_disk() {
+                state.set_quitting(true);
+                app.restart();
+            }
+            windows::open_settings_window(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart".into()]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::get_config,
+            commands::update_config,
+            commands::toggle_pause,
+            commands::start_break_now,
+            commands::snooze_break,
+            commands::pause_break,
+            commands::skip_phase,
+            commands::reset_cycle,
+            commands::preview_break,
+            commands::close_preview,
+            commands::close_settings,
+            commands::break_window_ready,
+            commands::break_enter_fullscreen,
+            commands::play_chime,
+            commands::get_notes,
+            commands::set_note_mode,
+            commands::save_parked_note,
+            commands::close_note_window,
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let cfg_path = resolve_config_path(&handle)?;
+            let (cfg, is_first_run) = load_or_init(&cfg_path);
+
+            if is_first_run && cfg.autostart {
+                let _ = handle.autolaunch().enable();
+            }
+
+            let engine = TimerEngine::new(cfg);
+            let initial_snap = engine.snapshot(false);
+            let exe_fingerprint =
+                tauri::process::current_binary(&handle.env())
+                    .ok()
+                    .and_then(ExeFingerprint::capture);
+            let version_file = cfg_path.with_file_name("version.txt");
+            let current_version = handle.package_info().version.to_string();
+            let needs_cache_clear = check_version_upgraded(&version_file, &current_version);
+
+            app.manage(AppState::new(
+                engine,
+                cfg_path,
+                exe_fingerprint,
+                needs_cache_clear,
+            ));
+
+            tray::init_tray(&handle, &initial_snap, dispatch_tray_action)?;
+            runner::spawn_timer_loop(handle.clone());
+
+            let launched_by_autostart = std::env::args().any(|a| a == "--autostart");
+            if !launched_by_autostart {
+                windows::open_settings_window(&handle);
+            }
+
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building RestPulse");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, .. } = event {
+            let state = app_handle.state::<AppState>();
+            if !state.is_quitting() {
+                api.prevent_exit();
+            }
+        }
+    });
+}

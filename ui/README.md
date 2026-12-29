@@ -1,0 +1,18 @@
+# ui
+
+Zero-bundler vanilla HTML/CSS/JS frontend loaded by Tauri WebView (`csp: 'self'`).
+
+## Modules
+
+- **Shared Runtime**:
+  - `chrome.js` — WebView chrome guard (disables context menu, zoom, reload, ghost drag) + `RestPulseTint` desktop/circadian surface harmonizer.
+  - `shared.js` — `RestPulseShared` (time formatting, clamping, keycap hints, authoritative theme application).
+  - `i18n.js` — `RestPulseI18n` single-source JSON loader (`locales/*.json`, 15 locales).
+  - `zen-canvas.js` — `RestPulseZen` circadian Komorebi sunlight canvas, 4s/6s HRV breath rhythm, optional breath guide.
+- **Pages**:
+  - `settings.html` + `settings.js` — Frameless 420×768 settings window with custom 2-column locale popover.
+  - `break.html` + `break.js` — Fullscreen break overlay (20s cooldown, calm `~Nm` mode, 30s deep-dim, luminance ramp, strict hold-to-unlock).
+  - `pill.html` + `pill.js` — Draggable 196×50 frosted capsule (paused break resume/end).
+  - `orb.html` + `orb.js` — Click-through 76px frosted pocket-watch light orb in top-right (60s pre-break & 10m look-away micro-break; zero digits/ticks).
+  - `note.html` + `note.js` — Frosted Thought Parking window (pre-break trigger, break-holding compose card, and post-break recall with copy & recent-5 history).
+- **Scoped Styles (`styles/`)**: `tokens.css` (shared tokens & reset), `settings.css`, `break.css`, `pill.css`, `orb.css`, `note.css`.
