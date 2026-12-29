@@ -17,6 +17,7 @@ body.orb-page {
   justify-content: flex-start;
   padding-top: 14px;
   gap: 10px;
+  pointer-events: none;
 }
 
 .orb-shell {
@@ -26,17 +27,8 @@ body.orb-page {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  cursor: grab;
-  animation: orb-bloom-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.orb-shell:active {
-  cursor: grabbing;
-}
-
-html[data-orb-mode="micro"] .orb-shell {
   pointer-events: none;
-  cursor: default;
+  animation: orb-bloom-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes orb-bloom-in {
@@ -165,6 +157,7 @@ html[data-orb-mode="micro"] .orb-shell {
   align-items: center;
   justify-content: center;
   gap: 5px;
+  pointer-events: auto;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;

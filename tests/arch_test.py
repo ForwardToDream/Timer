@@ -170,12 +170,8 @@ def test_frontend_modularity_and_assets() -> None:
 
 
 def test_window_compositor_safety() -> None:
-    """Prevent GNOME Mutter / Wayland compositor regressions and platform forks in windows.rs."""
+    """Prevent compositor black-curtain, full-screen input lock, and GTK sizing regressions."""
     src = (RUST_SRC / "windows.rs").read_text(encoding="utf-8")
-    clean_src = re.sub(r"//.*", "", src)
-    assert "XDG_SESSION_TYPE" not in clean_src and "WAYLAND_DISPLAY" not in clean_src, (
-        "windows.rs must stay cross-platform unified without Wayland-only window branches"
-    )
     # Split by top-level function definitions and inspect each window builder function.
     fn_blocks = re.split(r"(?m)^(?:pub\s+)?fn\s+", src)
     checked = 0
@@ -190,7 +186,7 @@ def test_window_compositor_safety() -> None:
         has_fullscreen = ".fullscreen(true)" in code
         assert not (has_transparent and has_fullscreen), (
             f"windows.rs::{name} must NEVER combine .transparent(true) with .fullscreen(true) "
-            "(triggers GNOME Mutter opaque black fullscreen curtain on Wayland)"
+            "(triggers GNOME Mutter opaque black fullscreen curtain on native Wayland)"
         )
         if name == "open_ambient_orb":
             assert ".maximized(true)" not in code, (
@@ -202,7 +198,7 @@ def test_window_compositor_safety() -> None:
                 f"windows.rs::{name} must not set .resizable(false) (causes GTK3/WebKitGTK minimum-size inflation)"
             )
     assert checked >= 5, f"expected >=5 WebviewWindowBuilder functions in windows.rs, found {checked}"
-    print(f"OK  Window compositor safety ({checked} unified builders, 0 transparent+fullscreen, 0 Wayland forks)")
+    print(f"OK  Window compositor safety ({checked} builders, 0 transparent+fullscreen, compact orb)")
 
 
 def main() -> int:

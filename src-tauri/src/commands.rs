@@ -65,6 +65,7 @@ pub fn preview_break(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn break_window_ready(window: tauri::WebviewWindow) -> Result<(), String> {
     let _ = window.show();
+    let _ = window.set_always_on_top(true);
     if window.label() == "break-0" {
         let _ = window.set_focus();
     }

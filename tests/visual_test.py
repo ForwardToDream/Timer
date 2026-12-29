@@ -438,6 +438,7 @@ SCENARIOS = [
   if (btn.classList.contains('hidden')) return 'orbNoteBtn must be visible in prebreak mode';
   if (b.height < 26 || b.height > 34) return 'orbNoteBtn height inflated: ' + b.height;
   if (b.top < r.bottom) return 'orbNoteBtn must sit below orbShell';
+  if (b.left < 4 || b.right > 116 || b.top < 96 || b.bottom > 134) return 'orbNoteBtn outside XFixes hit rect (4,96,112,38): ' + JSON.stringify(b);
   if (!getComputedStyle(document.documentElement).getPropertyValue('--glass-frosted').trim()) return 'missing frosted glass token';
   btn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'set_note_mode' && c.args.mode === 'compose')) return 'orbNoteBtn click did not invoke set_note_mode(compose)';

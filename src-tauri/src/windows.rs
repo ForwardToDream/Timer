@@ -25,6 +25,28 @@ enum OverlayKind {
     FullscreenBreak,
 }
 
+/// True only when running natively on a Linux Wayland backend (e.g. pure Wayland
+/// without XWayland, or explicit `GDK_BACKEND=wayland`). Under X11/XWayland
+/// (`GDK_BACKEND=x11`), transparent fullscreen and XFixes input regions work directly.
+fn is_native_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(backend) = std::env::var("GDK_BACKEND") {
+            if backend.eq_ignore_ascii_case("x11") {
+                return false;
+            }
+            if backend.eq_ignore_ascii_case("wayland") {
+                return true;
+            }
+        }
+        std::env::var_os("WAYLAND_DISPLAY").is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 /// Apply native Linux X11/GTK3 EWMH hints BEFORE the window is mapped so
 /// floating popups stay off the Dock/taskbar and Alt-Tab, float strictly above
 /// normal windows across all workspaces, and never steal keyboard focus unless requested.
@@ -53,12 +75,34 @@ fn apply_overlay_hints(win: &tauri::WebviewWindow, kind: OverlayKind, accept_foc
     }
 }
 
+/// Restrict pointer input on Linux X11/XWayland to a single logical rectangle
+/// (e.g. only the Note capsule below the orb), leaving the rest of the window
+/// (including the 76px pocket-watch disc) 100% click-through via XFixes.
+fn apply_partial_input_region(win: &tauri::WebviewWindow, rect: (i32, i32, i32, i32)) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::cairo::{RectangleInt, Region};
+        use gtk::prelude::WidgetExt;
+
+        if let Ok(gtk_win) = win.gtk_window() {
+            let (x, y, w, h) = rect;
+            let region = Region::create_rectangle(&RectangleInt::new(x, y, w, h));
+            gtk_win.input_shape_combine_region(Some(&region));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (win, rect);
+    }
+}
+
 /// Show an overlay window after pre-map hints are applied, then re-assert
-/// exact position, always-on-top, and cursor passthrough once mapped on X11.
+/// exact position, always-on-top, and cursor passthrough / partial input region once mapped.
 fn show_and_pin_overlay(
     win: &tauri::WebviewWindow,
     pos: Option<(f64, f64)>,
     ignore_cursor: bool,
+    partial_input_rect: Option<(i32, i32, i32, i32)>,
     focus: bool,
 ) {
     let _ = win.show();
@@ -66,16 +110,25 @@ fn show_and_pin_overlay(
         let _ = win.set_position(LogicalPosition::new(x, y));
     }
     let _ = win.set_always_on_top(true);
-    let _ = win.set_ignore_cursor_events(ignore_cursor);
+    if let Some(rect) = partial_input_rect {
+        let _ = win.set_ignore_cursor_events(false);
+        apply_partial_input_region(win, rect);
+    } else {
+        let _ = win.set_ignore_cursor_events(ignore_cursor);
+    }
     if focus {
         let _ = win.set_focus();
     }
-    if ignore_cursor {
+    if ignore_cursor || partial_input_rect.is_some() {
         // Re-apply once GTK/X11 finishes mapping the child WebView surface.
         let win_retry = win.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(120)).await;
-            let _ = win_retry.set_ignore_cursor_events(true);
+            if let Some(rect) = partial_input_rect {
+                apply_partial_input_region(&win_retry, rect);
+            } else {
+                let _ = win_retry.set_ignore_cursor_events(true);
+            }
         });
     }
 }
@@ -186,11 +239,12 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
     state.set_ambient_sample(sampled);
     state.set_preview(is_preview);
 
-    // Unified cross-platform two-stage entrance:
-    // Stage 1 opens as a transparent maximized workarea layer (never combining
-    // .transparent(true) with .fullscreen(true) so GNOME Mutter never draws a
-    // solid black curtain) while the center Ripple Bloom expands over the live desktop.
-    // Stage 2 promotes to opaque fullscreen once coverage hits 100% via `enter_break_fullscreen`.
+    let native_wayland = is_native_wayland();
+
+    // Seamless one-step fullscreen Ripple Bloom on Windows, macOS, and Linux X11/XWayland
+    // (covers top bar & dock from frame 0 with zero end-of-animation resize jump).
+    // Pure native Wayland without XWayland falls back to two-stage maximized -> fullscreen
+    // to avoid GNOME Mutter's native-Wayland transparent+fullscreen black curtain.
     let mut builder = WebviewWindowBuilder::new(app, "break-0", WebviewUrl::App("break.html".into()))
         .title("RestPulse")
         .visible(false)
@@ -201,20 +255,30 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
         .resizable(true)
-        .maximized(true)
         .minimizable(false)
         .maximizable(false)
         .zoom_hotkeys_enabled(false)
         .focused(true);
 
+    if native_wayland {
+        builder = builder.maximized(true);
+    }
+
     if let Some(m) = primary_monitor(app) {
-        let size = m.size().to_logical::<f64>(m.scale_factor());
-        builder = builder.inner_size(size.width, size.height);
+        let scale = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(scale);
+        let size = m.size().to_logical::<f64>(scale);
+        builder = builder
+            .position(pos.x, pos.y)
+            .inner_size(size.width, size.height);
     }
 
     if let Ok(win) = builder.build() {
         apply_overlay_hints(&win, OverlayKind::FullscreenBreak, true);
         sync_system_theme(app, &win);
+        if !native_wayland {
+            let _ = win.set_simple_fullscreen(true);
+        }
         let app_handle = app.clone();
         win.on_window_event(move |event| {
             match event {
@@ -241,6 +305,7 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
             tokio::time::sleep(std::time::Duration::from_millis(450)).await;
             if !win_fallback.is_visible().unwrap_or(true) {
                 let _ = win_fallback.show();
+                let _ = win_fallback.set_always_on_top(true);
                 let _ = win_fallback.set_focus();
             }
         });
@@ -257,10 +322,11 @@ pub fn enter_break_fullscreen(app: &AppHandle, window: &tauri::WebviewWindow) {
         sample.map(|s| s.luminance),
         state.system_dark(),
     );
+    // Lock opaque backing color once the Ripple Bloom covers 100% of the screen.
     let _ = window.set_background_color(Some(to_color(theme::break_bg_rgba(is_dark))));
-    // Cross-platform Tauri API: uses native simple fullscreen (no Spaces jump) on macOS
-    // and falls back to standard fullscreen on Windows & Linux.
-    let _ = window.set_simple_fullscreen(true);
+    if is_native_wayland() {
+        let _ = window.set_simple_fullscreen(true);
+    }
     let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
 }
@@ -327,14 +393,17 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     }
 
     if let Ok(win) = builder.build() {
-        let kind = if with_note_trigger {
-            OverlayKind::Utility
-        } else {
-            OverlayKind::Notification
-        };
-        apply_overlay_hints(&win, kind, false);
+        // Notification type stays strictly off Ubuntu Dock & Alt-Tab, floats at top
+        // priority, never steals focus, and accepts clicks on the Note capsule region
+        // while the 76px pocket-watch disc above it stays 100% click-through via XFixes.
+        apply_overlay_hints(&win, OverlayKind::Notification, false);
         sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, pos, !with_note_trigger, false);
+        let note_hit_rect = if with_note_trigger {
+            Some((4, 96, 112, 38))
+        } else {
+            None
+        };
+        show_and_pin_overlay(&win, pos, !with_note_trigger, note_hit_rect, false);
     }
 }
 
@@ -355,6 +424,7 @@ pub fn open_floating_pill(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("pill") {
         let _ = win.unminimize();
         let _ = win.show();
+        let _ = win.set_always_on_top(true);
         return;
     }
 
@@ -405,7 +475,7 @@ pub fn open_floating_pill(app: &AppHandle) {
     if let Ok(win) = builder.build() {
         apply_overlay_hints(&win, OverlayKind::Utility, false);
         sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, target_pos, false, false);
+        show_and_pin_overlay(&win, target_pos, false, None, false);
 
         // Debounced drag-position persistence: never write at 60Hz while dragging;
         // persist once 600ms after the user finishes moving the pill.
@@ -492,7 +562,7 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
         let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
         let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
         let _ = win.set_size(LogicalSize::new(w, h));
-        show_and_pin_overlay(&win, pos, false, wants_focus);
+        show_and_pin_overlay(&win, pos, false, None, wants_focus);
         let _ = app.emit("note:update", state.notes_snapshot());
         return;
     }
@@ -521,7 +591,7 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
     if let Ok(win) = builder.build() {
         apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
         sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, pos, false, wants_focus);
+        show_and_pin_overlay(&win, pos, false, None, wants_focus);
         // Release break_hold automatically if the OS/user closes the note window directly.
         let app_handle = app.clone();
         win.on_window_event(move |event| {
