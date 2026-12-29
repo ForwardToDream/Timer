@@ -46,3 +46,4 @@ Read these rules and applicable docs before every change to understand the archi
 
 1. UI minimalism: keep copy minimal, prefer icons over text, and avoid redundant decoration or long explanations.
 2. Cross-platform releases: minor/major milestones (`X.Y.0`) auto-release via CI on `main`; patch versions (`X.Y.Z`) release on demand via `workflow_dispatch`.
+3. Rendering & performance: route continuous UI animations through `ui/render-kit.js` (capped FPS, low-res atmospheric buffers, pre-baked sprites, dirty-checked DOM/IPC); forbid dynamic `backdrop-filter`, SVG `drop-shadow`, and unthrottled `requestAnimationFrame`; guard new hot paths in `tests/perf_test.py` or Rust unit benchmarks.

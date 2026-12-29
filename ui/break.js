@@ -2,6 +2,7 @@
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
   const I18n = window.RestPulseI18n;
+  const Render = window.RestPulseRender;
   const {
     EMERGENCY_CAPS,
     ICONS,
@@ -58,13 +59,11 @@
   holdRingEl.style.strokeDasharray = `${HOLD_CIRCUMFERENCE}`;
   holdRingEl.style.strokeDashoffset = `${HOLD_CIRCUMFERENCE}`;
 
+  const dirty = Render.createDirtyCache();
   let activeMindful = 0;
   let previewBreakMinutes = 10;
   let latestSnapshot = null;
   let activeLocale = "";
-  let lastThemeKey = "";
-  let lastBadgeIcon = "";
-  let lastShortcutKey = "";
   let lastRingRatio = -1;
   let strictUnlocked = false;
   let snoozeMinutes = 5;
@@ -189,8 +188,7 @@
     const locked = snap.strict_mode && !strictUnlocked;
     const mode = inCooldown ? "none" : snap.is_preview ? "preview" : locked ? "locked" : "none";
     shortcutHintEl.classList.toggle("hidden", mode === "none");
-    if (mode === "none" || mode === lastShortcutKey) return;
-    lastShortcutKey = mode;
+    if (mode === "none" || !dirty.changed("shortcut", mode)) return;
     if (mode === "preview") {
       shortcutHintEl.innerHTML = `${renderKeycaps(["Esc"])} ${ICONS.closeSvg}`;
     } else if (mode === "locked") {
@@ -199,8 +197,7 @@
   }
 
   function setBadgeIcon(svg) {
-    if (svg === lastBadgeIcon) return;
-    lastBadgeIcon = svg;
+    if (!dirty.changed("badgeIcon", svg)) return;
     badgeIconEl.innerHTML = svg;
   }
 
@@ -208,8 +205,7 @@
     latestSnapshot = snap;
     const themeKey = `${snap.theme || "auto"}|${snap.resolved_theme || ""}|${snap.ambient_luminance ?? ""}`;
     let effectiveTheme = document.documentElement.getAttribute("data-effective-theme") || "light";
-    if (themeKey !== lastThemeKey) {
-      lastThemeKey = themeKey;
+    if (dirty.changed("theme", themeKey)) {
       effectiveTheme = applyTheme(snap.theme, snap.resolved_theme, snap.ambient_luminance);
     }
     if (breakScreen.classList.contains("entered")) {

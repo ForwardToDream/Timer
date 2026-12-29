@@ -7,8 +7,9 @@ Zero-bundler vanilla HTML/CSS/JS frontend loaded by Tauri WebView (`csp: 'self'`
 - **Shared Runtime**:
   - `chrome.js` — WebView chrome guard (disables context menu, zoom, reload, ghost drag) + `RestPulseTint` desktop/circadian surface harmonizer.
   - `shared.js` — `RestPulseShared` (time formatting, clamping, keycap hints, authoritative theme application).
+  - `render-kit.js` — `RestPulseRender` lightweight rendering primitives (FPS-capped rAF scheduler, low-res canvas sizing, offscreen sprite baking, DOM dirty cache).
   - `i18n.js` — `RestPulseI18n` single-source JSON loader (`locales/*.json`, 15 locales).
-  - `zen-canvas.js` — `RestPulseZen` circadian Komorebi sunlight canvas, 4s/6s HRV breath rhythm, optional breath guide.
+  - `zen-canvas.js` — `RestPulseZen` pre-baked circadian Komorebi sunlight canvas (≤640×360 @ 24fps), 4s/6s HRV breath rhythm, optional breath guide.
 - **Pages**:
   - `settings.html` + `settings.js` — Frameless 420×768 settings window with custom 2-column locale popover.
   - `break.html` + `break.js` — Fullscreen break overlay (20s cooldown, calm `~Nm` mode, 30s deep-dim, luminance ramp, strict hold-to-unlock).

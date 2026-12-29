@@ -3,6 +3,7 @@
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  const Render = window.RestPulseRender;
 
   const TAU = Math.PI * 2;
   // 4s inhale + 6s exhale = 10s (0.1 Hz HRV parasympathetic resonance rhythm)
@@ -15,18 +16,15 @@
   // upscale cuts fill-rate by 9x-16x while making dappled light even smoother.
   const MAX_BUF_W = 640;
   const MAX_BUF_H = 360;
-  const STEADY_FRAME_MS = 1000 / 24;
-  const PULSE_FRAME_MS = 1000 / 36;
+  const STEADY_FPS = 24;
+  const PULSE_FPS = 36;
 
-  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const darkSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
   let width = 0;
   let height = 0;
   let bufW = 1;
   let bufH = 1;
-  let rafId = null;
-  let lastRenderTs = 0;
   let elapsed = 2.0;
   let entranceState = "waiting"; // "waiting" | "running" | "done"
   let entranceStartTs = 0;
@@ -59,24 +57,11 @@
   let grainDark = null;
 
   // Pre-baked static layers & reusable gradient sprites (0 gradient allocations/frame)
-  const baseLayer = document.createElement("canvas");
-  const baseCtx = baseLayer.getContext("2d", { alpha: false });
-  const beamSprite = document.createElement("canvas");
-  beamSprite.width = 64;
-  beamSprite.height = 1;
-  const beamCtx = beamSprite.getContext("2d");
-  const shadowSprite = document.createElement("canvas");
-  shadowSprite.width = 64;
-  shadowSprite.height = 64;
-  const shadowCtx = shadowSprite.getContext("2d");
-  const clearingSprite = document.createElement("canvas");
-  clearingSprite.width = 96;
-  clearingSprite.height = 96;
-  const clearingCtx = clearingSprite.getContext("2d");
-  const moteSprite = document.createElement("canvas");
-  moteSprite.width = 16;
-  moteSprite.height = 16;
-  const moteCtx = moteSprite.getContext("2d");
+  let baseLayer = null;
+  let beamSprite = null;
+  let shadowSprite = null;
+  let clearingSprite = null;
+  let moteSprite = null;
   let bakedKey = "";
 
   function buildGrain() {
@@ -90,13 +75,13 @@
       img.data[i + 3] = 9;
     }
     grainCtx.putImageData(img, 0, 0);
-    grainLight = baseCtx ? baseCtx.createPattern(grainCanvas, "repeat") : null;
+    grainLight = ctx.createPattern(grainCanvas, "repeat");
 
     for (let i = 0; i < img.data.length; i += 4) {
       img.data[i + 3] = 7;
     }
     grainCtx.putImageData(img, 0, 0);
-    grainDark = baseCtx ? baseCtx.createPattern(grainCanvas, "repeat") : null;
+    grainDark = ctx.createPattern(grainCanvas, "repeat");
   }
 
   function getCircadianPhase(force = false) {
@@ -294,66 +279,60 @@
     if (key === bakedKey) return;
     bakedKey = key;
 
-    // 1. Pre-bake static base wash + washi paper grain once per resize/palette
-    if (baseCtx) {
-      baseLayer.width = bufW;
-      baseLayer.height = bufH;
-      const bg = baseCtx.createLinearGradient(0, 0, bufW, bufH);
-      bg.addColorStop(0, pal.bgTop);
-      bg.addColorStop(0.55, pal.bgMid);
-      bg.addColorStop(1, pal.bgBot);
-      baseCtx.fillStyle = bg;
-      baseCtx.fillRect(0, 0, bufW, bufH);
-      const pattern = pal.dark ? grainDark : grainLight;
-      if (pattern) {
-        baseCtx.fillStyle = pattern;
-        baseCtx.fillRect(0, 0, bufW, bufH);
-      }
-    }
+    baseLayer = Render.bakeSprite(
+      bufW,
+      bufH,
+      (sctx, w, h) => {
+        const bg = sctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, pal.bgTop);
+        bg.addColorStop(0.55, pal.bgMid);
+        bg.addColorStop(1, pal.bgBot);
+        sctx.fillStyle = bg;
+        sctx.fillRect(0, 0, w, h);
+        const pattern = pal.dark ? grainDark : grainLight;
+        if (pattern) {
+          sctx.fillStyle = pattern;
+          sctx.fillRect(0, 0, w, h);
+        }
+      },
+      { alpha: false }
+    );
 
-    // 2. Pre-bake 64x1 light shaft strip (drawn with globalAlpha per shaft)
-    if (beamCtx) {
-      beamCtx.clearRect(0, 0, 64, 1);
-      const g = beamCtx.createLinearGradient(0, 0, 64, 0);
+    beamSprite = Render.bakeSprite(64, 1, (sctx) => {
+      const g = sctx.createLinearGradient(0, 0, 64, 0);
       g.addColorStop(0, `rgba(${pal.beamRgb}, 0)`);
       g.addColorStop(0.5, `rgba(${pal.beamRgb}, 1)`);
       g.addColorStop(1, `rgba(${pal.beamRgb}, 0)`);
-      beamCtx.fillStyle = g;
-      beamCtx.fillRect(0, 0, 64, 1);
-    }
+      sctx.fillStyle = g;
+      sctx.fillRect(0, 0, 64, 1);
+    });
 
-    // 3. Pre-bake 64x64 canopy shadow blob sprite (drawn with globalAlpha per blob)
-    if (shadowCtx) {
-      shadowCtx.clearRect(0, 0, 64, 64);
-      const sg = shadowCtx.createRadialGradient(32, 32, 2.5, 32, 32, 32);
+    shadowSprite = Render.bakeSprite(64, 64, (sctx) => {
+      const sg = sctx.createRadialGradient(32, 32, 2.5, 32, 32, 32);
       sg.addColorStop(0, `rgba(${pal.shadowCore}, 1)`);
       sg.addColorStop(0.58, `rgba(${pal.shadowEdge}, 0.42)`);
       sg.addColorStop(1, `rgba(${pal.shadowEdge}, 0)`);
-      shadowCtx.fillStyle = sg;
-      shadowCtx.fillRect(0, 0, 64, 64);
-    }
+      sctx.fillStyle = sg;
+      sctx.fillRect(0, 0, 64, 64);
+    });
 
-    // 4. Pre-bake 96x96 calm sunlit/moonlit clearing sprite
-    if (clearingCtx) {
-      clearingCtx.clearRect(0, 0, 96, 96);
-      const cg = clearingCtx.createRadialGradient(48, 48, 5, 48, 48, 48);
+    clearingSprite = Render.bakeSprite(96, 96, (sctx) => {
+      const cg = sctx.createRadialGradient(48, 48, 5, 48, 48, 48);
       cg.addColorStop(0, pal.clearingInner);
       cg.addColorStop(0.58, pal.clearingMid);
       cg.addColorStop(1, pal.clearingOuter);
-      clearingCtx.fillStyle = cg;
-      clearingCtx.fillRect(0, 0, 96, 96);
-    }
+      sctx.fillStyle = cg;
+      sctx.fillRect(0, 0, 96, 96);
+    });
 
-    // 5. Pre-bake 16x16 dust mote glow sprite
-    if (moteCtx) {
-      moteCtx.clearRect(0, 0, 16, 16);
-      const mg = moteCtx.createRadialGradient(8, 8, 0, 8, 8, 8);
+    moteSprite = Render.bakeSprite(16, 16, (sctx) => {
+      const mg = sctx.createRadialGradient(8, 8, 0, 8, 8, 8);
       mg.addColorStop(0, `rgba(${pal.moteRgb}, 1)`);
       mg.addColorStop(0.5, `rgba(${pal.moteRgb}, 0.35)`);
       mg.addColorStop(1, `rgba(${pal.moteRgb}, 0)`);
-      moteCtx.fillStyle = mg;
-      moteCtx.fillRect(0, 0, 16, 16);
-    }
+      sctx.fillStyle = mg;
+      sctx.fillRect(0, 0, 16, 16);
+    });
   }
 
   // Asymmetric 4s inhale / 6s exhale HRV resonance wave (0..1) via shared helper
@@ -426,16 +405,11 @@
   }
 
   function resize() {
-    width = Math.max(1, window.innerWidth);
-    height = Math.max(1, window.innerHeight);
-    const scale = Math.min(1, MAX_BUF_W / width, MAX_BUF_H / height);
-    bufW = Math.max(1, Math.round(width * scale));
-    bufH = Math.max(1, Math.round(height * scale));
-    canvas.width = bufW;
-    canvas.height = bufH;
-    ctx.setTransform(bufW / width, 0, 0, bufH / height, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "low";
+    const fitted = Render.fitCanvas(canvas, ctx, MAX_BUF_W, MAX_BUF_H);
+    width = fitted.width;
+    height = fitted.height;
+    bufW = fitted.bufW;
+    bufH = fitted.bufH;
     bakedKey = "";
     syncDialCenter();
     if (motes.length === 0) seedMotes();
@@ -448,7 +422,7 @@
     for (const el of [breathGuideHalo, breathGuideTrack, breathGuideGlow, breathGuideOrb]) {
       if (el) el.classList.toggle("hidden", !breathGuideEnabled);
     }
-    if (breathGuideEnabled && reducedMotionQuery.matches) {
+    if (breathGuideEnabled && frameLoop.isReducedMotion()) {
       updateBreathGuideVisual(0.5, 0.25);
     }
   }
@@ -479,7 +453,7 @@
     const dark = isDarkActive(circadian);
     document.documentElement.setAttribute("data-effective-theme", dark ? "dark" : "light");
     bakedKey = "";
-    if (reducedMotionQuery.matches) renderFrame(0);
+    if (frameLoop.isReducedMotion()) renderFrame(0);
   }
 
   function triggerPulse(x, y) {
@@ -495,12 +469,12 @@
       endR: fromCenter ? Math.min(width, height) * 0.44 : 135,
     });
     if (pulses.length > 6) pulses.shift();
-    if (reducedMotionQuery.matches) renderFrame(0);
+    if (frameLoop.isReducedMotion()) renderFrame(0);
   }
 
   function startEntrance(onComplete) {
     if (entranceState !== "waiting") return;
-    if (reducedMotionQuery.matches) {
+    if (frameLoop.isReducedMotion()) {
       entranceState = "done";
       syncDialCenter();
       renderFrame(0);
@@ -512,7 +486,7 @@
     entranceCallback = onComplete || null;
     syncDialCenter();
     renderFrame(0);
-    start();
+    frameLoop.start();
   }
 
   function renderFrame(dt) {
@@ -687,46 +661,14 @@
     }
   }
 
-  function loop(ts) {
-    if (!lastRenderTs) lastRenderTs = ts;
-    const elapsedMs = ts - lastRenderTs;
-    const targetMs =
-      entranceState === "running"
-        ? 0
-        : pulses.length > 0
-          ? PULSE_FRAME_MS
-          : STEADY_FRAME_MS;
-
-    if (elapsedMs >= targetMs || entranceState === "running") {
-      const dt = Math.min(0.08, Math.max(0.001, elapsedMs / 1000));
-      lastRenderTs = ts;
-      renderFrame(dt);
-    }
-
-    if (!document.hidden && !reducedMotionQuery.matches) {
-      rafId = requestAnimationFrame(loop);
-    } else {
-      rafId = null;
-    }
-  }
-
-  function start() {
-    if (rafId !== null) return;
-    lastRenderTs = 0;
-    if (reducedMotionQuery.matches) {
+  const frameLoop = Render.createFrameLoop({
+    getFps: () => (entranceState === "running" ? 0 : pulses.length > 0 ? PULSE_FPS : STEADY_FPS),
+    onFrame: (dt) => renderFrame(dt),
+    onStatic: () => {
       syncDialCenter();
       renderFrame(0);
-      return;
-    }
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function stop() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
+    },
+  });
 
   window.addEventListener(
     "pointermove",
@@ -747,26 +689,14 @@
     resize();
   });
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) stop();
-    else start();
-  });
-
   const themeObserver = new MutationObserver(() => {
     bakedKey = "";
-    if (reducedMotionQuery.matches) renderFrame(0);
+    if (frameLoop.isReducedMotion()) renderFrame(0);
   });
   themeObserver.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["data-theme", "data-effective-theme"],
   });
-
-  if (reducedMotionQuery.addEventListener) {
-    reducedMotionQuery.addEventListener("change", () => {
-      stop();
-      start();
-    });
-  }
 
   window.RestPulseZen = {
     triggerPulse,
@@ -780,5 +710,5 @@
 
   buildGrain();
   resize();
-  start();
+  frameLoop.start();
 })();

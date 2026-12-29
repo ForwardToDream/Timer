@@ -81,24 +81,45 @@ def test_release_binary_budget_if_built() -> None:
     print(f"OK  Release binary size ({mb:.2f} MB / {MAX_RELEASE_MB:.0f} MB cap)")
 
 
-def test_break_compositor_perf_guardrails() -> None:
+def test_rendering_and_compositor_guardrails() -> None:
+    # 1. Forbid dynamic backdrop-filter on all overlay stylesheets
+    for css_name in ("break.css", "orb.css", "note.css", "pill.css"):
+        css_text = (UI_DIR / "styles" / css_name).read_text(encoding="utf-8")
+        assert "backdrop-filter:" not in css_text, (
+            f"ui/styles/{css_name} must not use backdrop-filter on overlay surfaces"
+        )
+
     break_css = (UI_DIR / "styles" / "break.css").read_text(encoding="utf-8")
-    assert "backdrop-filter:" not in break_css, (
-        "break.css must not use backdrop-filter over the live animated canvas (causes per-frame blur readbacks)"
-    )
     assert "filter: drop-shadow" not in break_css, (
         "break.css must not apply filter: drop-shadow on animated SVG ring elements"
     )
     assert "ambient-aura" not in break_css, (
         "break.css must not keep the occluded fullscreen ambient-aura animation layer"
     )
-    print("OK  Break compositor guardrails (0 backdrop-filter, 0 SVG drop-shadow, 0 occluded aura)")
+
+    # 2. Enforce continuous animation modules route through ui/render-kit.js
+    assert (UI_DIR / "render-kit.js").exists(), "missing shared ui/render-kit.js"
+    for anim_js in ("zen-canvas.js", "orb.js"):
+        src = (UI_DIR / anim_js).read_text(encoding="utf-8")
+        assert "RestPulseRender" in src and "createFrameLoop" in src, (
+            f"ui/{anim_js} must schedule animations via RestPulseRender.createFrameLoop"
+        )
+        assert "requestAnimationFrame(" not in src, (
+            f"ui/{anim_js} must not bypass ui/render-kit.js with raw requestAnimationFrame loops"
+        )
+
+    zen_src = (UI_DIR / "zen-canvas.js").read_text(encoding="utf-8")
+    assert "fitCanvas(" in zen_src and "bakeSprite(" in zen_src, (
+        "ui/zen-canvas.js must use RestPulseRender.fitCanvas and bakeSprite"
+    )
+
+    print("OK  Rendering & compositor guardrails (render-kit enforced, 0 overlay backdrop-filter, 0 raw rAF)")
 
 
 def main() -> int:
     test_frontend_payload_budget()
     test_source_modularity_line_caps()
-    test_break_compositor_perf_guardrails()
+    test_rendering_and_compositor_guardrails()
     test_release_binary_budget_if_built()
     return 0
 
