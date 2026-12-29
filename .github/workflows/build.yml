@@ -19,12 +19,13 @@ on:
 
 jobs:
   verify:
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
     uses: ./.github/workflows/test.yml
     permissions:
       contents: read
 
   prepare-release:
-    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -132,7 +133,7 @@ jobs:
           echo "Pruned ${DELETED} stale/orphaned cache entries."
 
   build:
-    needs: [prepare-release]
+    needs: [prepare-release, verify]
     if: needs.prepare-release.outputs.should_release == 'true'
     permissions:
       contents: write
@@ -208,7 +209,7 @@ jobs:
           args: ${{ matrix.args }}
 
   build-arch:
-    needs: [prepare-release]
+    needs: [prepare-release, verify]
     if: needs.prepare-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
