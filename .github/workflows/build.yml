@@ -16,25 +16,26 @@ on:
         description: "Purge all existing caches before building"
         type: boolean
         default: false
+      force_verify:
+        description: "Re-run verification even if this commit already passed Verify RestPulse"
+        type: boolean
+        default: false
 
 jobs:
-  verify:
-    needs: prepare-release
-    if: needs.prepare-release.outputs.should_release == 'true'
-    uses: ./.github/workflows/test.yml
-    permissions:
-      contents: read
-
   prepare-release:
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
+      checks: read
     outputs:
       should_release: ${{ steps.release.outputs.should_release }}
       release_id: ${{ steps.release.outputs.release_id }}
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
+      ubuntu_verified: ${{ steps.verify-status.outputs.ubuntu }}
+      windows_verified: ${{ steps.verify-status.outputs.windows }}
+      macos_verified: ${{ steps.verify-status.outputs.macos }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -80,7 +81,7 @@ jobs:
               -f ref="refs/tags/${TAG}" \
               -f sha="${GITHUB_SHA}" >/dev/null
           elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${RELEASE_DRAFT}" = "true" ]; then
-            # Keep unpublished draft tag aligned when re-running after verification fixes.
+            # Keep unpublished draft tag aligned when re-running after fixes.
             gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
               -X PATCH \
               -f sha="${GITHUB_SHA}" \
@@ -103,6 +104,36 @@ jobs:
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Check existing verification on this commit
+        id: verify-status
+        if: steps.release.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_VERIFY: ${{ inputs.force_verify || false }}
+        run: |
+          if [ "${FORCE_VERIFY}" = "true" ]; then
+            echo "ubuntu=false" >> "$GITHUB_OUTPUT"
+            echo "windows=false" >> "$GITHUB_OUTPUT"
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+            echo "force_verify=true: all platforms will run verification before packaging."
+            exit 0
+          fi
+
+          CHECKS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.status == "completed" and .conclusion == "success") | .name]')
+
+          for entry in "ubuntu:verify (ubuntu-24.04)" "windows:verify (windows-latest)" "macos:verify (macos-latest)"; do
+            key="${entry%%:*}"
+            name="${entry#*:}"
+            if echo "${CHECKS}" | jq -e --arg n "${name}" 'index($n) != null' >/dev/null; then
+              echo "${key}=true" >> "$GITHUB_OUTPUT"
+              echo "Reusing passed verification for ${name} on ${GITHUB_SHA}"
+            else
+              echo "${key}=false" >> "$GITHUB_OUTPUT"
+              echo "No passed verification for ${name} on ${GITHUB_SHA}; will verify on runner"
+            fi
+          done
 
       - name: Prune orphaned and superseded Actions caches
         if: steps.release.outputs.should_release == 'true'
@@ -140,8 +171,11 @@ jobs:
           done
           echo "Pruned ${DELETED} stale/orphaned cache entries."
 
+  # Each platform runs independently after `prepare-release` and uploads its own
+  # package immediately upon finishing — a queued or failing macOS runner never
+  # blocks Ubuntu, Windows, or Arch packages from attaching to the release.
   build:
-    needs: [prepare-release, verify]
+    needs: [prepare-release]
     if: needs.prepare-release.outputs.should_release == 'true'
     permissions:
       contents: write
@@ -153,14 +187,17 @@ jobs:
             target: ""
             cache_key: "ubuntu-24.04"
             args: ""
+            verified: ${{ needs.prepare-release.outputs.ubuntu_verified }}
           - platform: windows-latest
             target: ""
             cache_key: "windows-latest"
             args: ""
+            verified: ${{ needs.prepare-release.outputs.windows_verified }}
           - platform: macos-latest
             target: "aarch64-apple-darwin,x86_64-apple-darwin"
             cache_key: "macos-universal"
             args: "--target universal-apple-darwin"
+            verified: ${{ needs.prepare-release.outputs.macos_verified }}
 
     runs-on: ${{ matrix.platform }}
 
@@ -183,6 +220,19 @@ jobs:
             rpm \
             xdg-utils
 
+      - name: Install Linux desktop test dependencies
+        if: matrix.platform == 'ubuntu-24.04' && matrix.verified != 'true'
+        run: |
+          sudo apt-get install -y \
+            python3-gi \
+            gir1.2-webkit2-4.1 \
+            xvfb \
+            xauth \
+            dbus-x11 \
+            x11-utils \
+            libxtst6 \
+            fonts-noto-cjk
+
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -194,6 +244,45 @@ jobs:
           workspaces: src-tauri
           cache-on-failure: true
           shared-key: "restpulse-release-${{ matrix.cache_key }}"
+
+      - name: Verify platform (skipped when commit already passed Verify RestPulse)
+        if: matrix.verified != 'true'
+        env:
+          RUSTFLAGS: ${{ matrix.platform == 'ubuntu-24.04' && '-C link-arg=-fuse-ld=lld' || '' }}
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Native Rust tests (when not pre-verified)
+        if: matrix.verified != 'true' && runner.os != 'Linux'
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Windows desktop smoke tests (when not pre-verified)
+        if: matrix.verified != 'true' && runner.os == 'Windows'
+        run: python tests/desktop_smoke_test.py
+
+      - name: macOS desktop smoke tests (when not pre-verified)
+        if: matrix.verified != 'true' && runner.os == 'macOS'
+        run: python3 tests/desktop_smoke_test.py
+
+      - name: Linux desktop and regression tests (when not pre-verified)
+        if: matrix.verified != 'true' && runner.os == 'Linux'
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "1"
+          GSETTINGS_BACKEND: memory
+        run: |
+          export PATH="/usr/bin:$PATH"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -extension GLX' ./tests/run.sh
+
+      - name: Save verification failure evidence
+        if: failure() && matrix.verified != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-verify-failure-${{ matrix.platform }}
+          path: tests/artifacts/
+          if-no-files-found: ignore
 
       - name: Cache npm for Tauri CLI
         uses: actions/cache@v6
@@ -218,7 +307,7 @@ jobs:
           args: ${{ matrix.args }}
 
   build-arch:
-    needs: [prepare-release, verify]
+    needs: [prepare-release]
     if: needs.prepare-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
