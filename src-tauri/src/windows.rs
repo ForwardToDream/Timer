@@ -8,7 +8,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{
     window::Color, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, WebviewUrl,
     WebviewWindowBuilder, WindowEvent,
@@ -159,6 +159,7 @@ pub fn emit_tick_if_windows_open(app: &AppHandle, snap: &TimerSnapshot) {
 }
 
 pub fn open_settings_window(app: &AppHandle) {
+    close_tray_menu(app);
     if let Some(win) = app.get_webview_window("settings") {
         let _ = win.unminimize();
         let _ = win.show();
@@ -227,6 +228,7 @@ pub fn close_settings_window(app: &AppHandle) {
 }
 
 pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
+    close_tray_menu(app);
     close_note_window(app);
     close_ambient_orb(app);
     close_floating_pill(app);
@@ -609,5 +611,118 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
 pub fn close_note_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("note") {
         let _ = win.destroy();
+    }
+}
+
+static LAST_TRAY_MENU_CLOSE_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn close_tray_menu(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("tray-menu") {
+        LAST_TRAY_MENU_CLOSE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+        let _ = win.destroy();
+    }
+}
+
+/// Toggle the bespoke frosted tray popover anchored near the tray icon,
+/// dynamically sampling local desktop tint behind the anchor corner.
+pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
+    if let Some(win) = app.get_webview_window("tray-menu") {
+        LAST_TRAY_MENU_CLOSE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+        let _ = win.destroy();
+        return;
+    }
+
+    // Prevent blur-then-click bounce when clicking the tray icon to dismiss an open popover.
+    let closed_ms = LAST_TRAY_MENU_CLOSE_MS.load(Ordering::SeqCst);
+    if now_epoch_ms().saturating_sub(closed_ms) < 220 {
+        return;
+    }
+
+    let w = 224.0;
+    let h = 248.0;
+    let mut region = SampleRegion::TopRight;
+
+    let pos = primary_monitor(app).map(|m| {
+        let scale = m.scale_factor();
+        let p = m.position().to_logical::<f64>(scale);
+        let s = m.size().to_logical::<f64>(scale);
+        let min_x = p.x + 8.0;
+        let max_x = p.x + (s.width - w - 8.0).max(0.0);
+        let min_y = p.y + 8.0;
+        let max_y = p.y + (s.height - h - 8.0).max(0.0);
+
+        match anchor {
+            Some((ax, ay, is_physical)) => {
+                let lx = if is_physical { ax / scale } else { ax };
+                let ly = if is_physical { ay / scale } else { ay };
+                let x = (lx - w * 0.5).clamp(min_x, max_x);
+                let is_top = ly < p.y + s.height * 0.5;
+                region = if is_top {
+                    SampleRegion::TopRight
+                } else {
+                    SampleRegion::BottomRight
+                };
+                let y = if is_top {
+                    (ly + 6.0).clamp(min_y, max_y)
+                } else {
+                    (ly - h - 8.0).clamp(min_y, max_y)
+                };
+                (x, y)
+            }
+            None => (
+                (p.x + s.width - w - 16.0).clamp(min_x, max_x),
+                (p.y + 40.0).clamp(min_y, max_y),
+            ),
+        }
+    });
+
+    let state = app.state::<AppState>();
+    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+    let sample = luminance::sample_ambient_region(adaptive_enabled, region);
+    state.set_ambient_sample(sample);
+
+    let mut builder =
+        WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("tray.html".into()))
+            .title("RestPulse")
+            .visible(false)
+            .inner_size(w, h)
+            .min_inner_size(w, h)
+            .max_inner_size(w, h)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .visible_on_all_workspaces(true)
+            .skip_taskbar(true)
+            .minimizable(false)
+            .maximizable(false)
+            .zoom_hotkeys_enabled(false)
+            .focused(true);
+
+    if let Some((x, y)) = pos {
+        builder = builder.position(x, y);
+    }
+
+    if let Ok(win) = builder.build() {
+        apply_overlay_hints(&win, OverlayKind::Utility, true);
+        sync_system_theme(app, &win);
+        show_and_pin_overlay(&win, pos, false, None, true);
+
+        let app_handle = app.clone();
+        let opened_at = Instant::now();
+        win.on_window_event(move |event| {
+            if let WindowEvent::Focused(false) = event {
+                if opened_at.elapsed() >= Duration::from_millis(200) {
+                    close_tray_menu(&app_handle);
+                }
+            }
+        });
     }
 }

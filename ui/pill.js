@@ -23,9 +23,9 @@
     const t = (k) => I18n.t(locale, k);
 
     pillTimeEl.textContent = formatMMSS(snap.remaining_secs);
-    pillPrimaryBtn.title = t("resumeBreak");
+    pillPrimaryBtn.dataset.tip = t("resumeBreak");
     pillPrimaryBtn.setAttribute("aria-label", t("resumeBreak"));
-    pillSecondaryBtn.title = t("endBreak");
+    pillSecondaryBtn.dataset.tip = t("endBreak");
     pillSecondaryBtn.setAttribute("aria-label", t("endBreak"));
   }
 

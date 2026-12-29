@@ -613,6 +613,86 @@ SCENARIOS = [
 })()
 """,
     },
+    {
+        "name": "tray-light",
+        "file": "tray.html",
+        "width": 224,
+        "height": 248,
+        "config": {**BASE_CFG, "theme": "auto", "locale": "en"},
+        "state": {
+            "phase": "working",
+            "remaining_secs": 216,
+            "total_secs": 1800,
+            "paused": False,
+            "strict_mode": False,
+            "cooldown_remaining_secs": 0,
+            "micro_break_remaining_secs": 0,
+            "snooze_minutes": 5,
+            "adaptive_luminance": True,
+            "ambient_luminance": 0.82,
+            "ambient_rgb": [235, 218, 196],
+            "theme": "auto",
+            "resolved_theme": "light",
+            "locale": "en",
+            "custom_message": "",
+            "is_preview": False,
+            "cycles_completed": 2,
+        },
+        "before_capture_js": "document.body.style.setProperty('background', '#ebe2d2', 'important');",
+        "assert_js": """
+(() => {
+  if (document.getElementById('trayTime').textContent !== '03:36') return 'trayTime mismatch';
+  if (document.getElementById('trayPhaseLabel').textContent !== 'Work') return 'trayPhaseLabel mismatch';
+  const quitBtn = document.getElementById('trayQuitBtn');
+  window.RestPulseTooltip.show(quitBtn);
+  const tip = document.querySelector('.rp-tooltip');
+  if (!tip || !tip.classList.contains('visible') || tip.textContent !== 'Quit') return 'custom tooltip failed';
+  window.RestPulseTooltip.hide();
+  document.getElementById('traySettingsBtn').click();
+  if (!window.__TAURI_CALLS__.some(x => x.cmd === 'open_settings')) return 'traySettingsBtn did not invoke open_settings';
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  if (!window.__TAURI_CALLS__.some(x => x.cmd === 'close_tray_menu')) return 'Escape did not invoke close_tray_menu';
+  return 'OK';
+})()
+""",
+    },
+    {
+        "name": "tray-dark-locked",
+        "file": "tray.html",
+        "width": 224,
+        "height": 248,
+        "config": {**BASE_CFG, "theme": "auto", "locale": "en", "strict_mode": True},
+        "state": {
+            "phase": "breaking",
+            "remaining_secs": 540,
+            "total_secs": 600,
+            "paused": False,
+            "strict_mode": True,
+            "cooldown_remaining_secs": 0,
+            "micro_break_remaining_secs": 0,
+            "snooze_minutes": 5,
+            "adaptive_luminance": True,
+            "ambient_luminance": 0.14,
+            "ambient_rgb": [22, 32, 38],
+            "theme": "auto",
+            "resolved_theme": "dark",
+            "locale": "en",
+            "custom_message": "",
+            "is_preview": False,
+            "cycles_completed": 2,
+        },
+        "before_capture_js": "document.body.style.setProperty('background', '#131920', 'important');",
+        "assert_js": """
+(() => {
+  if (document.getElementById('trayTime').textContent !== '09:00') return 'trayTime mismatch';
+  if (!document.getElementById('trayPauseBtn').disabled) return 'pause must be disabled under strict break';
+  if (!document.getElementById('traySkipBtn').disabled) return 'skip must be disabled under strict break';
+  if (!document.getElementById('trayResetBtn').disabled) return 'reset must be disabled under strict break';
+  if (document.getElementById('traySettingsBtn').disabled) return 'settings must stay enabled';
+  return 'OK';
+})()
+""",
+    },
 ]
 
 

@@ -83,7 +83,7 @@ def test_release_binary_budget_if_built() -> None:
 
 def test_rendering_and_compositor_guardrails() -> None:
     # 1. Forbid dynamic backdrop-filter on all overlay stylesheets
-    for css_name in ("break.css", "orb.css", "note.css", "pill.css"):
+    for css_name in ("break.css", "orb.css", "note.css", "pill.css", "tray.css"):
         css_text = (UI_DIR / "styles" / css_name).read_text(encoding="utf-8")
         assert "backdrop-filter:" not in css_text, (
             f"ui/styles/{css_name} must not use backdrop-filter on overlay surfaces"

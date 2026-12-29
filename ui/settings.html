@@ -34,7 +34,7 @@
             <span class="phase-dot" id="phaseDot"></span>
             <span id="phaseLabel">Work</span>
           </div>
-          <span class="cycle-pill tabular" data-i18n-title="cycles" title="Cycles">
+          <span class="cycle-pill tabular" data-i18n-title="cycles" data-tip="Cycles">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
               <path d="M21 3v5h-5" />
@@ -46,18 +46,18 @@
         <div class="hero-timer-row">
           <div class="hero-countdown tabular" id="heroCountdown">30:00</div>
           <div class="hero-actions">
-            <button type="button" class="icon-btn" id="pauseBtn" title="Pause" aria-label="Pause">
+            <button type="button" class="icon-btn" id="pauseBtn" data-tip="Pause" aria-label="Pause">
               <svg id="pauseIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="6" y="4" width="4" height="16" rx="1" />
                 <rect x="14" y="4" width="4" height="16" rx="1" />
               </svg>
             </button>
-            <button type="button" class="icon-btn soft-accent" id="breakNowBtn" data-i18n-title="breakNow" data-i18n-aria="breakNow" title="Break now" aria-label="Break now">
+            <button type="button" class="icon-btn soft-accent" id="breakNowBtn" data-i18n-title="breakNow" data-i18n-aria="breakNow" data-tip="Break now" aria-label="Break now">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
               </svg>
             </button>
-            <button type="button" class="icon-btn" id="resetBtn" data-i18n-title="reset" data-i18n-aria="reset" title="Reset" aria-label="Reset">
+            <button type="button" class="icon-btn" id="resetBtn" data-i18n-title="reset" data-i18n-aria="reset" data-tip="Reset" aria-label="Reset">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                 <path d="M3 3v5h5" />
@@ -147,7 +147,7 @@
             <span data-i18n="strict">Strict</span>
           </span>
           <div class="row-controls">
-            <span class="kbd-group" id="strictKbdHint" data-i18n-title="emergencyExit" title="Emergency exit"></span>
+            <span class="kbd-group" id="strictKbdHint" data-i18n-title="emergencyExit" data-tip="Emergency exit"></span>
             <label class="toggle">
               <input type="checkbox" id="strictModeSwitch" />
               <span class="toggle-track"></span>
@@ -192,7 +192,7 @@
               id="testChimeBtn"
               data-i18n-title="testChime"
               data-i18n-aria="testChime"
-              title="Test chime"
+              data-tip="Test chime"
               aria-label="Test chime"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -275,14 +275,14 @@
             <span data-i18n="theme">Theme</span>
           </span>
           <div class="segmented" id="themeSegments">
-            <button type="button" class="seg-btn icon-seg" data-theme="auto" data-i18n-title="auto" data-i18n-aria="auto" title="Auto" aria-label="Auto">
+            <button type="button" class="seg-btn icon-seg" data-theme="auto" data-i18n-title="auto" data-i18n-aria="auto" data-tip="Auto" aria-label="Auto">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="3" width="20" height="14" rx="2" />
                 <line x1="8" y1="21" x2="16" y2="21" />
                 <line x1="12" y1="17" x2="12" y2="21" />
               </svg>
             </button>
-            <button type="button" class="seg-btn icon-seg" data-theme="light" data-i18n-title="light" data-i18n-aria="light" title="Light" aria-label="Light">
+            <button type="button" class="seg-btn icon-seg" data-theme="light" data-i18n-title="light" data-i18n-aria="light" data-tip="Light" aria-label="Light">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2" />
@@ -295,7 +295,7 @@
                 <path d="m19.07 4.93-1.41 1.41" />
               </svg>
             </button>
-            <button type="button" class="seg-btn icon-seg" data-theme="dark" data-i18n-title="dark" data-i18n-aria="dark" title="Dark" aria-label="Dark">
+            <button type="button" class="seg-btn icon-seg" data-theme="dark" data-i18n-title="dark" data-i18n-aria="dark" data-tip="Dark" aria-label="Dark">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
               </svg>
@@ -346,7 +346,7 @@
           </div>
         </div>
 
-        <div class="setting-row" data-i18n-title="autostart" title="Autostart">
+        <div class="setting-row" data-i18n-title="autostart" data-tip="Autostart">
           <span class="row-key">
             <svg class="row-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
@@ -362,7 +362,7 @@
       </section>
 
       <footer class="settings-footer">
-        <span class="save-toast" id="saveToast" data-i18n-title="saved" title="Saved">
+        <span class="save-toast" id="saveToast" data-i18n-title="saved" data-tip="Saved">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12" />
           </svg>

@@ -60,7 +60,10 @@ def test_ui_hygiene() -> None:
         if path.is_file() and path.suffix == ".html":
             text = path.read_text(encoding="utf-8")
             assert "<select" not in text, f"native <select> found in {path}; use custom popover"
-    print("OK  UI markup hygiene")
+            assert not re.search(r"(?<![a-zA-Z0-9_-])title=", text), (
+                f"native HTML title= attribute found in {path}; use data-tip custom tooltip"
+            )
+    print("OK  UI markup hygiene (0 native <select>, 0 native title= tooltips)")
 
 
 def test_english_only_source_and_docs() -> None:

@@ -200,4 +200,81 @@
   }
 
   window.RestPulseTint = { applySurfaceTint };
+
+  // Bespoke adaptive-tint hover tooltip replacing native WebView `title` tooltips.
+  let tipEl = null;
+  let tipTarget = null;
+  let tipTimer = null;
+
+  function ensureTipEl() {
+    if (!tipEl && document.body) {
+      tipEl = document.createElement("div");
+      tipEl.className = "rp-tooltip";
+      tipEl.setAttribute("role", "tooltip");
+      document.body.appendChild(tipEl);
+    }
+    return tipEl;
+  }
+
+  function hideTip() {
+    if (tipTimer) {
+      clearTimeout(tipTimer);
+      tipTimer = null;
+    }
+    tipTarget = null;
+    if (tipEl) tipEl.classList.remove("visible");
+  }
+
+  function showTipFor(target) {
+    if (!target || window.innerHeight < 64) return;
+    const text = (target.dataset && target.dataset.tip ? target.dataset.tip : "").trim();
+    if (!text) return;
+    const el = ensureTipEl();
+    if (!el) return;
+
+    el.textContent = text;
+    const r = target.getBoundingClientRect();
+    const tw = el.offsetWidth || 64;
+    const th = el.offsetHeight || 24;
+    const pad = 6;
+    const gap = 7;
+
+    let x = r.left + r.width / 2 - tw / 2;
+    x = Math.max(pad, Math.min(window.innerWidth - tw - pad, x));
+
+    let y = r.top - th - gap;
+    if (y < pad) {
+      y = Math.min(window.innerHeight - th - pad, r.bottom + gap);
+    }
+
+    el.style.setProperty("--tip-x", `${Math.round(x)}px`);
+    el.style.setProperty("--tip-y", `${Math.round(y)}px`);
+    el.classList.add("visible");
+  }
+
+  document.addEventListener("pointerover", (e) => {
+    const candidate = e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+    if (candidate === tipTarget) return;
+    hideTip();
+    if (!candidate) return;
+    tipTarget = candidate;
+    tipTimer = setTimeout(() => {
+      if (tipTarget === candidate && document.contains(candidate)) {
+        showTipFor(candidate);
+      }
+    }, 280);
+  });
+
+  document.addEventListener("pointerout", (e) => {
+    if (!tipTarget) return;
+    const next = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-tip]") : null;
+    if (next !== tipTarget) hideTip();
+  });
+
+  window.addEventListener("pointerdown", hideTip, true);
+  window.addEventListener("keydown", hideTip, true);
+  window.addEventListener("blur", hideTip);
+  window.addEventListener("scroll", hideTip, true);
+
+  window.RestPulseTooltip = { show: showTipFor, hide: hideTip };
 })();

@@ -31,6 +31,9 @@ use upgrade::{check_version_upgraded, ExeFingerprint};
 
 fn dispatch_tray_action(app: &AppHandle, action: TrayAction) {
     match action {
+        TrayAction::ToggleMenu(anchor) => {
+            windows::toggle_tray_menu(app, anchor.map(|a| (a.x, a.y, a.is_physical)));
+        }
         TrayAction::TogglePause => {
             let _ = actions::toggle_pause(app);
         }
@@ -87,6 +90,9 @@ pub fn run() {
             commands::set_note_mode,
             commands::save_parked_note,
             commands::close_note_window,
+            commands::open_settings,
+            commands::close_tray_menu,
+            commands::quit_app,
         ])
         .setup(|app| {
             let handle = app.handle().clone();

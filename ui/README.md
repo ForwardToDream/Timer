@@ -5,7 +5,7 @@ Zero-bundler vanilla HTML/CSS/JS frontend loaded by Tauri WebView (`csp: 'self'`
 ## Modules
 
 - **Shared Runtime**:
-  - `chrome.js` — WebView chrome guard (disables context menu, zoom, reload, ghost drag) + `RestPulseTint` desktop/circadian surface harmonizer.
+  - `chrome.js` — WebView chrome guard (disables context menu, zoom, reload, ghost drag), custom adaptive hover tooltips (`RestPulseTooltip`), and `RestPulseTint` desktop/circadian surface harmonizer.
   - `shared.js` — `RestPulseShared` (time formatting, clamping, keycap hints, authoritative theme application).
   - `render-kit.js` — `RestPulseRender` lightweight rendering primitives (FPS-capped rAF scheduler, low-res canvas sizing, offscreen sprite baking, DOM dirty cache).
   - `i18n.js` — `RestPulseI18n` single-source JSON loader (`locales/*.json`, 15 locales).
@@ -16,4 +16,5 @@ Zero-bundler vanilla HTML/CSS/JS frontend loaded by Tauri WebView (`csp: 'self'`
   - `pill.html` + `pill.js` — Draggable 196×50 frosted capsule (paused break resume/end).
   - `orb.html` + `orb.js` — Compact corner pocket-watch orb (120×146 with inline `Note` trigger in pre-break; 104×104 click-through in 10m micro-break; zero digits/ticks).
   - `note.html` + `note.js` — Frosted Thought Parking window (break-holding compose card and post-break recall with copy & recent-5 history).
-- **Scoped Styles (`styles/`)**: `tokens.css` (shared tokens & reset), `settings.css`, `break.css`, `pill.css`, `orb.css`, `note.css`.
+  - `tray.html` + `tray.js` — Frameless 224×248 adaptive-tint tray control popover (live status, 2×2 quick actions, settings/quit, auto-dismiss on blur/`Esc`).
+- **Scoped Styles (`styles/`)**: `tokens.css` (shared tokens, custom tooltip, selection & reset), `settings.css`, `break.css`, `pill.css`, `orb.css`, `note.css`, `tray.css`.
