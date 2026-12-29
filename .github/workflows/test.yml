@@ -4,7 +4,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
   workflow_call:
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -24,22 +29,31 @@ jobs:
         with:
           workspaces: src-tauri
           cache-on-failure: true
-          shared-key: restpulse-${{ matrix.os }}
+          shared-key: restpulse-verify-${{ matrix.os }}
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev python3-gi gir1.2-webkit2-4.1 xvfb xauth dbus-x11 \
+            librsvg2-dev libxdo-dev lld python3-gi gir1.2-webkit2-4.1 xvfb xauth dbus-x11 \
             x11-utils libxtst6 fonts-noto-cjk
       - name: Build the native application
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
       - name: Native Rust tests
         if: runner.os != 'Linux'
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Windows desktop smoke tests
+        if: runner.os == 'Windows'
+        run: python tests/desktop_smoke_test.py
+      - name: macOS desktop smoke tests
+        if: runner.os == 'macOS'
+        run: python3 tests/desktop_smoke_test.py
       - name: Linux desktop and regression tests
         if: runner.os == 'Linux'
         env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -49,8 +63,9 @@ jobs:
           export PATH="/usr/bin:$PATH"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -extension GLX' ./tests/run.sh
       - name: Save failure evidence
-        if: failure() && runner.os == 'Linux'
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-desktop-failure
+          name: desktop-failure-${{ matrix.os }}
           path: tests/artifacts/
+          if-no-files-found: ignore

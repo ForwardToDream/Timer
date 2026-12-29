@@ -69,15 +69,23 @@ jobs:
             fi
           fi
 
+          RELEASE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "[.[] | select(.tag_name == \"${TAG}\")][0] // empty" || true)
+          RELEASE_ID=$(echo "${RELEASE_JSON}" | jq -r '.id // empty')
+          RELEASE_DRAFT=$(echo "${RELEASE_JSON}" | jq -r '.draft // false')
+
           if [ "${TAG_EXISTS}" = "false" ]; then
             gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
               -X POST \
               -f ref="refs/tags/${TAG}" \
               -f sha="${GITHUB_SHA}" >/dev/null
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${RELEASE_DRAFT}" = "true" ]; then
+            # Keep unpublished draft tag aligned when re-running after verification fixes.
+            gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" \
+              -X PATCH \
+              -f sha="${GITHUB_SHA}" \
+              -F force=true >/dev/null
           fi
-
-          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1 || true)
 
           if [ -z "${RELEASE_ID}" ]; then
             RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
@@ -184,7 +192,8 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: "restpulse-${{ matrix.cache_key }}"
+          cache-on-failure: true
+          shared-key: "restpulse-release-${{ matrix.cache_key }}"
 
       - name: Cache npm for Tauri CLI
         uses: actions/cache@v6
