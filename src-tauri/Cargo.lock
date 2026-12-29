@@ -2825,6 +2825,7 @@ dependencies = [
 name = "restpulse"
 version = "0.3.0"
 dependencies = [
+ "gtk",
  "serde",
  "serde_json",
  "tauri",

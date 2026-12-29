@@ -18,6 +18,68 @@ fn to_color((r, g, b, a): (u8, u8, u8, u8)) -> Color {
     Color(r, g, b, a)
 }
 
+#[derive(Clone, Copy)]
+enum OverlayKind {
+    Notification,
+    Utility,
+    FullscreenBreak,
+}
+
+/// Apply native Linux X11/GTK3 EWMH hints BEFORE the window is mapped so
+/// floating popups stay off the Dock/taskbar and Alt-Tab, float strictly above
+/// normal windows across all workspaces, and never steal keyboard focus unless requested.
+fn apply_overlay_hints(win: &tauri::WebviewWindow, kind: OverlayKind, accept_focus: bool) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::gdk::WindowTypeHint;
+        use gtk::prelude::GtkWindowExt;
+
+        if let Ok(gtk_win) = win.gtk_window() {
+            gtk_win.set_skip_taskbar_hint(true);
+            gtk_win.set_skip_pager_hint(true);
+            gtk_win.set_keep_above(true);
+            gtk_win.stick();
+            gtk_win.set_accept_focus(accept_focus);
+            match kind {
+                OverlayKind::Notification => gtk_win.set_type_hint(WindowTypeHint::Notification),
+                OverlayKind::Utility => gtk_win.set_type_hint(WindowTypeHint::Utility),
+                OverlayKind::FullscreenBreak => {}
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (win, kind, accept_focus);
+    }
+}
+
+/// Show an overlay window after pre-map hints are applied, then re-assert
+/// exact position, always-on-top, and cursor passthrough once mapped on X11.
+fn show_and_pin_overlay(
+    win: &tauri::WebviewWindow,
+    pos: Option<(f64, f64)>,
+    ignore_cursor: bool,
+    focus: bool,
+) {
+    let _ = win.show();
+    if let Some((x, y)) = pos {
+        let _ = win.set_position(LogicalPosition::new(x, y));
+    }
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_ignore_cursor_events(ignore_cursor);
+    if focus {
+        let _ = win.set_focus();
+    }
+    if ignore_cursor {
+        // Re-apply once GTK/X11 finishes mapping the child WebView surface.
+        let win_retry = win.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            let _ = win_retry.set_ignore_cursor_events(true);
+        });
+    }
+}
+
 /// Sync cached OS dark-mode state from Tauri's native window theme API (zero subprocesses)
 /// and clear stale WebView caches once after an app version upgrade.
 fn sync_system_theme(app: &AppHandle, win: &tauri::WebviewWindow) {
@@ -151,6 +213,7 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) {
     }
 
     if let Ok(win) = builder.build() {
+        apply_overlay_hints(&win, OverlayKind::FullscreenBreak, true);
         sync_system_theme(app, &win);
         let app_handle = app.clone();
         win.on_window_event(move |event| {
@@ -198,6 +261,7 @@ pub fn enter_break_fullscreen(app: &AppHandle, window: &tauri::WebviewWindow) {
     // Cross-platform Tauri API: uses native simple fullscreen (no Spaces jump) on macOS
     // and falls back to standard fullscreen on Windows & Linux.
     let _ = window.set_simple_fullscreen(true);
+    let _ = window.set_always_on_top(true);
     let _ = window.set_focus();
 }
 
@@ -228,26 +292,22 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
         let scale = m.scale_factor();
         let p = m.position().to_logical::<f64>(scale);
         let s = m.size().to_logical::<f64>(scale);
-        (p.x + (s.width - w - 16.0).max(0.0), p.y + 16.0)
+        // Sit below window titlebars so the orb never covers a maximized window's close button.
+        (p.x + (s.width - w - 20.0).max(0.0), p.y + 44.0)
     });
 
     if let Some(win) = app.get_webview_window("orb") {
-        let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
-        let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
-        let _ = win.set_size(LogicalSize::new(w, h));
-        if let Some((x, y)) = pos {
-            let _ = win.set_position(LogicalPosition::new(x, y));
-        }
-        let _ = win.show();
-        let _ = win.set_ignore_cursor_events(!with_note_trigger);
-        return;
+        // Rebuild cleanly if switching between Notification (micro) and Utility (pre-break)
+        // so the X11 window type hint is applied before map.
+        let _ = win.destroy();
     }
 
-    // Compact corner widget (never maximized so desktop clicks are never blocked even
-    // on compositors that ignore cursor-event passthrough). Pre-break embeds the Note
-    // trigger below the 76px pocket watch in one single lightweight WebView.
+    // Compact corner widget (never maximized so desktop clicks are never blocked).
+    // Built hidden so Linux GTK3 EWMH hints (type hint, skip taskbar/pager, keep above)
+    // take effect before the window maps.
     let mut builder = WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into()))
         .title("RestPulse")
+        .visible(false)
         .inner_size(w, h)
         .min_inner_size(w, h)
         .max_inner_size(w, h)
@@ -267,10 +327,14 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     }
 
     if let Ok(win) = builder.build() {
+        let kind = if with_note_trigger {
+            OverlayKind::Utility
+        } else {
+            OverlayKind::Notification
+        };
+        apply_overlay_hints(&win, kind, false);
         sync_system_theme(app, &win);
-        if !with_note_trigger {
-            let _ = win.set_ignore_cursor_events(true);
-        }
+        show_and_pin_overlay(&win, pos, !with_note_trigger, false);
     }
 }
 
@@ -299,6 +363,7 @@ pub fn open_floating_pill(app: &AppHandle) {
 
     let mut builder = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into()))
         .title("RestPulse")
+        .visible(false)
         .inner_size(pill_w, pill_h)
         .min_inner_size(pill_w, pill_h)
         .max_inner_size(pill_w, pill_h)
@@ -314,6 +379,7 @@ pub fn open_floating_pill(app: &AppHandle) {
         .focused(false);
 
     let mut initial_pos: Option<(i32, i32)> = None;
+    let mut target_pos: Option<(f64, f64)> = None;
     if let Some(m) = primary_monitor(app) {
         let scale = m.scale_factor();
         let pos = m.position().to_logical::<f64>(scale);
@@ -332,11 +398,14 @@ pub fn open_floating_pill(app: &AppHandle) {
             ),
         };
         initial_pos = Some((x.round() as i32, y.round() as i32));
+        target_pos = Some((x, y));
         builder = builder.position(x, y);
     }
 
     if let Ok(win) = builder.build() {
+        apply_overlay_hints(&win, OverlayKind::Utility, false);
         sync_system_theme(app, &win);
+        show_and_pin_overlay(&win, target_pos, false, false);
 
         // Debounced drag-position persistence: never write at 60Hz while dragging;
         // persist once 600ms after the user finishes moving the pill.
@@ -391,14 +460,15 @@ pub fn close_floating_pill(app: &AppHandle) {
 
 fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Option<(f64, f64)>) {
     let (w, h, top_offset) = match mode {
-        NoteWindowMode::Compose => (304.0, 192.0, 168.0),
+        // Place Compose cleanly beneath the 120x146 orb (y=44..190); Recall at top-right.
+        NoteWindowMode::Compose => (304.0, 192.0, 196.0),
         NoteWindowMode::Recall => (304.0, 210.0, 44.0),
     };
     let pos = primary_monitor(app).map(|m| {
         let scale = m.scale_factor();
         let p = m.position().to_logical::<f64>(scale);
         let s = m.size().to_logical::<f64>(scale);
-        let x = p.x + (s.width - w - 16.0).max(0.0);
+        let x = p.x + (s.width - w - 20.0).max(0.0);
         let y = p.y + top_offset;
         (x, y)
     });
@@ -415,24 +485,21 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
     }
 
     let (w, h, pos) = note_window_geometry(app, mode);
+    let wants_focus = mode == NoteWindowMode::Compose;
 
     if let Some(win) = app.get_webview_window("note") {
+        apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
         let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
         let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
         let _ = win.set_size(LogicalSize::new(w, h));
-        if let Some((x, y)) = pos {
-            let _ = win.set_position(LogicalPosition::new(x, y));
-        }
-        let _ = win.show();
-        if mode == NoteWindowMode::Compose {
-            let _ = win.set_focus();
-        }
+        show_and_pin_overlay(&win, pos, false, wants_focus);
         let _ = app.emit("note:update", state.notes_snapshot());
         return;
     }
 
     let mut builder = WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
         .title("RestPulse")
+        .visible(false)
         .inner_size(w, h)
         .min_inner_size(w, h)
         .max_inner_size(w, h)
@@ -445,17 +512,16 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
         .minimizable(false)
         .maximizable(false)
         .zoom_hotkeys_enabled(false)
-        .focused(mode == NoteWindowMode::Compose);
+        .focused(wants_focus);
 
     if let Some((x, y)) = pos {
         builder = builder.position(x, y);
     }
 
     if let Ok(win) = builder.build() {
+        apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
         sync_system_theme(app, &win);
-        if mode == NoteWindowMode::Compose {
-            let _ = win.set_focus();
-        }
+        show_and_pin_overlay(&win, pos, false, wants_focus);
         // Release break_hold automatically if the OS/user closes the note window directly.
         let app_handle = app.clone();
         win.on_window_event(move |event| {
