@@ -1,6 +1,7 @@
 (() => {
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
+  const I18n = window.RestPulseI18n;
   const { applyEffectiveTheme, computeBreath, ICONS } = window.RestPulseShared;
 
   const RADIUS = 34;
@@ -15,12 +16,14 @@
   const orbTipGlow = document.getElementById("orbTipGlow");
   const orbGlyph = document.getElementById("orbGlyph");
   const orbGlyphIcon = document.getElementById("orbGlyphIcon");
+  const orbNoteBtn = document.getElementById("orbNoteBtn");
 
   orbArc.style.strokeDasharray = `${CIRCUMFERENCE}`;
   orbArcGlow.style.strokeDasharray = `${CIRCUMFERENCE}`;
 
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+  let activeLocale = "en";
   let targetRatio = 1.0;
   let smoothRatio = 1.0;
   let lastSnapTs = performance.now();
@@ -64,6 +67,12 @@
     currentMode = isMicro ? "micro" : "prebreak";
     orbGlyphIcon.innerHTML = isMicro ? ICONS.eye : ICONS.droplet;
     document.documentElement.setAttribute("data-orb-mode", currentMode);
+    if (orbNoteBtn) {
+      orbNoteBtn.classList.toggle("hidden", isMicro);
+    }
+    if (I18n && snap.locale) {
+      activeLocale = I18n.applyDOM(snap.locale);
+    }
 
     if (isMicro) {
       totalWindowSecs = MICRO_TOTAL_SECS;
@@ -126,15 +135,29 @@
     }
   });
 
+  if (orbNoteBtn) {
+    orbNoteBtn.addEventListener("click", () => {
+      invoke("set_note_mode", { mode: "compose" }).catch((err) => {
+        console.error("set_note_mode failed:", err);
+      });
+    });
+  }
+
   async function init() {
-    await listen("timer:tick", (event) => {
+    await listen("timer:tick", async (event) => {
       if (event && event.payload) {
+        if (I18n && I18n.resolve(event.payload.locale) !== activeLocale) {
+          await I18n.load(event.payload.locale);
+        }
         applySnapshot(event.payload);
       }
     });
 
     try {
       const snap = await invoke("get_state");
+      if (I18n) {
+        await I18n.load(snap.locale || "auto");
+      }
       applySnapshot(snap);
     } catch (err) {
       console.error("failed to hydrate ambient orb:", err);

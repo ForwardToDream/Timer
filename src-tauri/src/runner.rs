@@ -68,10 +68,9 @@ pub fn spawn_timer_loop(app: AppHandle) {
             }
 
             if outcome.trigger_pre_break_notify.is_some() {
-                windows::open_ambient_orb(&app);
-                windows::open_note_window(&app, NoteWindowMode::Trigger);
+                windows::open_ambient_orb(&app, true);
             } else if outcome.trigger_micro_break {
-                windows::open_ambient_orb(&app);
+                windows::open_ambient_orb(&app, false);
             } else if outcome.micro_break_ended && !snap.paused {
                 windows::close_ambient_orb(&app);
             }

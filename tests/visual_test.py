@@ -401,8 +401,8 @@ SCENARIOS = [
     {
         "name": "orb-prebreak",
         "file": "orb.html",
-        "width": 1280,
-        "height": 720,
+        "width": 120,
+        "height": 146,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en"},
         "state": {
             "phase": "working",
@@ -428,13 +428,19 @@ SCENARIOS = [
         "assert_js": """
 (() => {
   const shell = document.getElementById('orbShell');
+  const btn = document.getElementById('orbNoteBtn');
   const r = shell.getBoundingClientRect();
+  const b = btn.getBoundingClientRect();
   if (Math.round(r.width) !== 76 || Math.round(r.height) !== 76) return 'expected 76x76 orb, got ' + r.width + 'x' + r.height;
-  if (r.right < window.innerWidth - 30 || r.top > 30) return 'orb not anchored in top-right corner';
   if (shell.textContent.trim() !== '') return 'orb must not show countdown digits or text';
   if (shell.querySelectorAll('line').length !== 0) return 'orb must not have dial tick marks';
   if (document.documentElement.getAttribute('data-orb-mode') !== 'prebreak') return 'expected prebreak orb mode';
+  if (btn.classList.contains('hidden')) return 'orbNoteBtn must be visible in prebreak mode';
+  if (b.height < 26 || b.height > 34) return 'orbNoteBtn height inflated: ' + b.height;
+  if (b.top < r.bottom) return 'orbNoteBtn must sit below orbShell';
   if (!getComputedStyle(document.documentElement).getPropertyValue('--glass-frosted').trim()) return 'missing frosted glass token';
+  btn.click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'set_note_mode' && c.args.mode === 'compose')) return 'orbNoteBtn click did not invoke set_note_mode(compose)';
   return 'OK';
 })()
 """,
@@ -442,8 +448,8 @@ SCENARIOS = [
     {
         "name": "orb-micro",
         "file": "orb.html",
-        "width": 1280,
-        "height": 720,
+        "width": 104,
+        "height": 104,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en"},
         "state": {
             "phase": "working",
@@ -469,47 +475,13 @@ SCENARIOS = [
         "assert_js": """
 (() => {
   const shell = document.getElementById('orbShell');
+  const btn = document.getElementById('orbNoteBtn');
   const r = shell.getBoundingClientRect();
   if (Math.round(r.width) !== 76 || Math.round(r.height) !== 76) return 'expected 76x76 orb';
-  if (r.right < window.innerWidth - 30 || r.top > 30) return 'micro orb not anchored top-right';
   if (document.documentElement.getAttribute('data-orb-mode') !== 'micro') return 'expected micro orb mode';
+  if (!btn.classList.contains('hidden')) return 'orbNoteBtn must be hidden in micro mode';
   if (shell.textContent.trim() !== '') return 'micro orb must not show digits';
   if (document.documentElement.getAttribute('data-effective-theme') !== 'light') return 'expected light adaptive theme over warm bright background';
-  return 'OK';
-})()
-""",
-    },
-    {
-        "name": "note-trigger",
-        "file": "note.html",
-        "width": 114,
-        "height": 38,
-        "config": {**BASE_CFG, "theme": "dark", "locale": "en"},
-        "state": {
-            "phase": "working",
-            "remaining_secs": 42,
-            "total_secs": 1800,
-            "paused": False,
-            "strict_mode": False,
-            "cooldown_remaining_secs": 0,
-            "break_hold": False,
-            "break_waiting_on_hold": False,
-            "adaptive_luminance": True,
-            "ambient_rgb": [22, 30, 36],
-            "theme": "dark",
-            "resolved_theme": "dark",
-            "locale": "en",
-            "custom_message": "",
-            "is_preview": False,
-            "cycles_completed": 2,
-        },
-        "notes": {"mode": "trigger", "pending_recall": False, "notes": []},
-        "assert_js": """
-(() => {
-  const btn = document.getElementById('noteTrigger');
-  if (btn.classList.contains('hidden')) return 'noteTrigger should be visible';
-  btn.click();
-  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'set_note_mode' && c.args.mode === 'compose')) return 'noteTrigger did not invoke set_note_mode(compose)';
   return 'OK';
 })()
 """,

@@ -425,7 +425,25 @@ fn sample_linux(region: SampleRegion) -> Option<AmbientSample> {
 }
 
 #[cfg(target_os = "linux")]
+fn grim_available() -> bool {
+    static HAS_GRIM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS_GRIM.get_or_init(|| {
+        std::env::var_os("PATH")
+            .map(|paths| {
+                std::env::split_paths(&paths).any(|dir| {
+                    let candidate = dir.join("grim");
+                    candidate.is_file()
+                })
+            })
+            .unwrap_or(false)
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn sample_wayland_grim(region: SampleRegion) -> Option<AmbientSample> {
+    if !grim_available() {
+        return None;
+    }
     use std::process::Command;
 
     let out = Command::new("grim").args(["-t", "ppm", "-"]).output().ok()?;

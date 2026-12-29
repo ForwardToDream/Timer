@@ -16,7 +16,7 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |
 | | `upgrade.rs` | Executable replacement fingerprint & version-upgrade WebView cache marker |
 | **1 · State** | `state.rs` | Encapsulated `AppState` & config path resolution |
-| **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, click-through orb, and 196×50 pill windows |
+| **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, compact orb, note, and 196×50 pill windows |
 | | `tray.rs` | OS tray menu & icon sync; emits `TrayAction` via injected callback |
 | **3 · App** | `actions.rs` | Single source of truth for state transitions (shared by IPC & tray) |
 | | `commands.rs` | Thin `#[tauri::command]` IPC boundary |

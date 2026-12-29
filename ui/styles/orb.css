@@ -1,30 +1,42 @@
-/* ==================== Ambient Pocket-Watch Light Orb (76px, Click-Through) ==================== */
+/* ==================== Ambient Pocket-Watch Light Orb (Compact Corner Widget) ==================== */
 html.orb-page,
 body.orb-page {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
   background: transparent !important;
-  pointer-events: none;
 }
 
 .orb-stage {
   position: relative;
   width: 100%;
   height: 100%;
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 14px;
+  gap: 10px;
 }
 
 .orb-shell {
-  position: absolute;
-  top: 20px;
-  right: 20px;
+  position: relative;
   width: 76px;
   height: 76px;
+  flex-shrink: 0;
   display: grid;
   place-items: center;
-  pointer-events: none;
+  cursor: grab;
   animation: orb-bloom-in 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.orb-shell:active {
+  cursor: grabbing;
+}
+
+html[data-orb-mode="micro"] .orb-shell {
+  pointer-events: none;
+  cursor: default;
 }
 
 @keyframes orb-bloom-in {
@@ -54,8 +66,7 @@ body.orb-page {
   background: var(--glass-frosted);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  pointer-events: none;
   transition: background-color 0.4s ease, border-color 0.4s ease;
 }
 
@@ -81,6 +92,7 @@ body.orb-page {
   height: 76px;
   transform: rotate(-90deg);
   overflow: visible;
+  pointer-events: none;
 }
 
 .orb-track {
@@ -123,12 +135,56 @@ body.orb-page {
   display: grid;
   place-items: center;
   color: var(--orb-glyph);
+  pointer-events: none;
   will-change: opacity;
 }
 
 .orb-glyph svg {
   width: 22px;
   height: 22px;
+}
+
+/* Explicit fixed-height Note trigger capsule directly below the orb (never stretches into a circle) */
+.orb-note-btn {
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  min-width: 78px;
+  max-width: 110px;
+  padding: 0 11px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-pill-bg);
+  box-shadow: var(--glass-shadow);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.14s ease, filter 0.14s ease, background-color 0.25s ease;
+}
+
+.orb-note-btn svg {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.orb-note-btn:hover {
+  filter: brightness(1.04);
+}
+
+.orb-note-btn:active {
+  transform: scale(0.95);
 }
 
 @media (prefers-reduced-motion: reduce) {

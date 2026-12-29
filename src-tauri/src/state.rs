@@ -37,7 +37,7 @@ impl AppState {
             config_path,
             notes_path,
             notes: Mutex::new(notes),
-            note_mode: Mutex::new(NoteWindowMode::Trigger),
+            note_mode: Mutex::new(NoteWindowMode::Compose),
             exe_fingerprint,
             ambient_sample: Mutex::new(None),
             system_dark: AtomicBool::new(false),

@@ -8,11 +8,11 @@
     <link rel="stylesheet" href="styles/orb.css" />
   </head>
   <body class="orb-page">
-    <div class="orb-stage" aria-hidden="true">
-      <div class="orb-shell" id="orbShell">
+    <div class="orb-stage">
+      <div class="orb-shell" id="orbShell" data-tauri-drag-region>
         <div class="orb-halo" id="orbHalo"></div>
         <div class="orb-glass" id="orbGlass"></div>
-        <svg class="orb-svg" viewBox="0 0 80 80">
+        <svg class="orb-svg" viewBox="0 0 80 80" aria-hidden="true">
           <defs>
             <linearGradient id="orbFlowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stop-color="var(--orb-arc-start)" />
@@ -31,16 +31,25 @@
           <circle class="orb-tip-glow" id="orbTipGlow" cx="74" cy="40" r="6.8" />
           <circle class="orb-tip" id="orbTip" cx="74" cy="40" r="2.4" />
         </svg>
-        <div class="orb-glyph" id="orbGlyph">
+        <div class="orb-glyph" id="orbGlyph" aria-hidden="true">
           <svg id="orbGlyphIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
           </svg>
         </div>
       </div>
+
+      <button type="button" class="orb-note-btn hidden" id="orbNoteBtn" data-i18n-title="parkTitle" title="Park thought">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+        <span data-i18n="parkNote">Note</span>
+      </button>
     </div>
 
     <script src="chrome.js"></script>
     <script src="shared.js"></script>
+    <script src="i18n.js"></script>
     <script src="orb.js"></script>
   </body>
 </html>

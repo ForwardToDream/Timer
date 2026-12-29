@@ -13,6 +13,6 @@ Zero-bundler vanilla HTML/CSS/JS frontend loaded by Tauri WebView (`csp: 'self'`
   - `settings.html` + `settings.js` — Frameless 420×768 settings window with custom 2-column locale popover.
   - `break.html` + `break.js` — Fullscreen break overlay (20s cooldown, calm `~Nm` mode, 30s deep-dim, luminance ramp, strict hold-to-unlock).
   - `pill.html` + `pill.js` — Draggable 196×50 frosted capsule (paused break resume/end).
-  - `orb.html` + `orb.js` — Click-through 76px frosted pocket-watch light orb in top-right (60s pre-break & 10m look-away micro-break; zero digits/ticks).
-  - `note.html` + `note.js` — Frosted Thought Parking window (pre-break trigger, break-holding compose card, and post-break recall with copy & recent-5 history).
+  - `orb.html` + `orb.js` — Compact corner pocket-watch orb (120×146 with inline `Note` trigger in pre-break; 104×104 click-through in 10m micro-break; zero digits/ticks).
+  - `note.html` + `note.js` — Frosted Thought Parking window (break-holding compose card and post-break recall with copy & recent-5 history).
 - **Scoped Styles (`styles/`)**: `tokens.css` (shared tokens & reset), `settings.css`, `break.css`, `pill.css`, `orb.css`, `note.css`.

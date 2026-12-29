@@ -4,7 +4,6 @@
   const I18n = window.RestPulseI18n;
   const { isMac, pad, renderKeycaps, applyEffectiveTheme } = window.RestPulseShared;
 
-  const triggerBtn = document.getElementById("noteTrigger");
   const composeCard = document.getElementById("composeCard");
   const recallCard = document.getElementById("recallCard");
   const holdBadge = document.getElementById("holdBadge");
@@ -24,7 +23,7 @@
   const CHECK_PATH = '<polyline points="20 6 9 17 4 12"/>';
 
   let activeLocale = "en";
-  let currentMode = "trigger";
+  let currentMode = "compose";
   let latestNotes = [];
   let copyTimer = null;
 
@@ -59,10 +58,9 @@
 
   function renderNotes(payload) {
     if (!payload) return;
-    currentMode = payload.mode || "trigger";
+    currentMode = payload.mode === "recall" ? "recall" : "compose";
     latestNotes = Array.isArray(payload.notes) ? payload.notes : [];
 
-    triggerBtn.classList.toggle("hidden", currentMode !== "trigger");
     composeCard.classList.toggle("hidden", currentMode !== "compose");
     recallCard.classList.toggle("hidden", currentMode !== "recall");
 
@@ -120,15 +118,6 @@
       console.error("save_parked_note failed:", err);
     }
   }
-
-  triggerBtn.addEventListener("click", async () => {
-    try {
-      const payload = await invoke("set_note_mode", { mode: "compose" });
-      renderNotes(payload);
-    } catch (err) {
-      console.error("set_note_mode failed:", err);
-    }
-  });
 
   saveComposeBtn.addEventListener("click", submitCompose);
   cancelComposeBtn.addEventListener("click", () => {

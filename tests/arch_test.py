@@ -192,6 +192,15 @@ def test_window_compositor_safety() -> None:
             f"windows.rs::{name} must NEVER combine .transparent(true) with .fullscreen(true) "
             "(triggers GNOME Mutter opaque black fullscreen curtain on Wayland)"
         )
+        if name == "open_ambient_orb":
+            assert ".maximized(true)" not in code, (
+                "windows.rs::open_ambient_orb must stay a compact window (never .maximized(true), "
+                "which blocks desktop clicks when Wayland ignores cursor passthrough)"
+            )
+        if name in {"open_ambient_orb", "open_note_window"}:
+            assert ".resizable(false)" not in code, (
+                f"windows.rs::{name} must not set .resizable(false) (causes GTK3/WebKitGTK minimum-size inflation)"
+            )
     assert checked >= 5, f"expected >=5 WebviewWindowBuilder functions in windows.rs, found {checked}"
     print(f"OK  Window compositor safety ({checked} unified builders, 0 transparent+fullscreen, 0 Wayland forks)")
 

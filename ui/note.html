@@ -8,17 +8,8 @@
     <link rel="stylesheet" href="styles/note.css" />
   </head>
   <body class="note-page">
-    <!-- Mode 1: Minimal clickable trigger capsule below top-right orb -->
-    <button type="button" class="note-trigger" id="noteTrigger" data-i18n-title="parkTitle" title="Park thought">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 20h9" />
-        <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
-      </svg>
-      <span data-i18n="parkNote">Note</span>
-    </button>
-
-    <!-- Mode 2: Frosted Compose Card (holds break while typing) -->
-    <section class="note-card hidden" id="composeCard">
+    <!-- Mode 1: Frosted Compose Card (holds break while typing) -->
+    <section class="note-card" id="composeCard">
       <header class="note-header" data-tauri-drag-region>
         <span class="note-title">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -15,7 +15,6 @@ pub const MAX_NOTE_CHARS: usize = 500;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum NoteWindowMode {
-    Trigger,
     Compose,
     Recall,
 }
@@ -23,7 +22,6 @@ pub enum NoteWindowMode {
 impl NoteWindowMode {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "trigger" => Some(Self::Trigger),
             "compose" => Some(Self::Compose),
             "recall" => Some(Self::Recall),
             _ => None,

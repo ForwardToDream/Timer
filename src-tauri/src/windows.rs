@@ -213,46 +213,64 @@ pub fn close_break_overlays(app: &AppHandle) {
     }
 }
 
-pub fn open_ambient_orb(app: &AppHandle) {
+pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     let state = app.state::<AppState>();
     let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
     let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
     state.set_ambient_sample(sample);
 
+    let (w, h) = if with_note_trigger {
+        (120.0, 146.0)
+    } else {
+        (104.0, 104.0)
+    };
+    let pos = primary_monitor(app).map(|m| {
+        let scale = m.scale_factor();
+        let p = m.position().to_logical::<f64>(scale);
+        let s = m.size().to_logical::<f64>(scale);
+        (p.x + (s.width - w - 16.0).max(0.0), p.y + 16.0)
+    });
+
     if let Some(win) = app.get_webview_window("orb") {
+        let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
+        let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
+        let _ = win.set_size(LogicalSize::new(w, h));
+        if let Some((x, y)) = pos {
+            let _ = win.set_position(LogicalPosition::new(x, y));
+        }
         let _ = win.show();
-        let _ = win.set_ignore_cursor_events(true);
+        let _ = win.set_ignore_cursor_events(!with_note_trigger);
         return;
     }
 
-    // Unified cross-platform click-through layer: maximized (non-fullscreen,
-    // resizable so Wayland/Mutter honours maximize) transparent workarea window.
-    // Pins the 76px pocket-watch orb at top-right cleanly across Windows, macOS,
-    // Linux X11, and Linux Wayland with one shared code path and zero black curtain.
-    let builder = WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into()))
+    // Compact corner widget (never maximized so desktop clicks are never blocked even
+    // on compositors that ignore cursor-event passthrough). Pre-break embeds the Note
+    // trigger below the 76px pocket watch in one single lightweight WebView.
+    let mut builder = WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into()))
         .title("RestPulse")
+        .inner_size(w, h)
+        .min_inner_size(w, h)
+        .max_inner_size(w, h)
         .decorations(false)
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
-        .resizable(true)
-        .maximized(true)
         .minimizable(false)
         .maximizable(false)
         .zoom_hotkeys_enabled(false)
         .focused(false);
 
+    if let Some((x, y)) = pos {
+        builder = builder.position(x, y);
+    }
+
     if let Ok(win) = builder.build() {
         sync_system_theme(app, &win);
-        // Call after window build/realization to avoid Linux GTK unrealized-window panic.
-        let _ = win.set_ignore_cursor_events(true);
-        let win_retry = win.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(160)).await;
-            let _ = win_retry.set_ignore_cursor_events(true);
-        });
+        if !with_note_trigger {
+            let _ = win.set_ignore_cursor_events(true);
+        }
     }
 }
 
@@ -373,15 +391,14 @@ pub fn close_floating_pill(app: &AppHandle) {
 
 fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Option<(f64, f64)>) {
     let (w, h, top_offset) = match mode {
-        NoteWindowMode::Trigger => (114.0, 38.0, 118.0),
-        NoteWindowMode::Compose => (304.0, 192.0, 118.0),
+        NoteWindowMode::Compose => (304.0, 192.0, 168.0),
         NoteWindowMode::Recall => (304.0, 210.0, 44.0),
     };
     let pos = primary_monitor(app).map(|m| {
         let scale = m.scale_factor();
         let p = m.position().to_logical::<f64>(scale);
         let s = m.size().to_logical::<f64>(scale);
-        let x = p.x + (s.width - w - 18.0).max(0.0);
+        let x = p.x + (s.width - w - 16.0).max(0.0);
         let y = p.y + top_offset;
         (x, y)
     });
@@ -391,9 +408,11 @@ fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Opt
 pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
     let state = app.state::<AppState>();
     state.set_note_mode(mode);
-    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
-    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
-    state.set_ambient_sample(sample);
+    if state.ambient_sample().is_none() {
+        let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+        let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
+        state.set_ambient_sample(sample);
+    }
 
     let (w, h, pos) = note_window_geometry(app, mode);
 
@@ -423,7 +442,6 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .skip_taskbar(true)
-        .resizable(false)
         .minimizable(false)
         .maximizable(false)
         .zoom_hotkeys_enabled(false)
