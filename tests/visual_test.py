@@ -769,6 +769,7 @@ def capture_scenario(sc: dict, port: int) -> Path:
     out_path = OUT_DIR / f"{sc['name']}.png"
     result = {"ok": False, "error": None, "timed_out": False, "load_ms": 0.0}
     t_start = None
+    started = time.perf_counter()
 
     def on_assert_done(view, res):
         try:
@@ -810,11 +811,14 @@ def capture_scenario(sc: dict, port: int) -> Path:
         return False
 
     def on_load(_view, ev):
-        nonlocal t_start
+        nonlocal t_start, timer_id
         if ev == WebKit2.LoadEvent.FINISHED:
             if t_start is None:
                 # Isolate WebKit process startup from the page load budget.
                 t_start = time.perf_counter()
+                print(f"WebKit startup {sc['name']}: {(t_start - started) * 1000:.0f}ms", flush=True)
+                GLib.source_remove(timer_id)
+                timer_id = GLib.timeout_add(8000, on_timeout)
                 wv.load_uri(f"http://127.0.0.1:{port}/{sc['file']}")
                 return
             result["load_ms"] = (time.perf_counter() - t_start) * 1000.0
@@ -832,13 +836,14 @@ def capture_scenario(sc: dict, port: int) -> Path:
 
     def on_timeout():
         result["timed_out"] = True
-        result["error"] = TimeoutError(f"timed out loading {sc['name']}")
+        stage = "WebKit startup" if t_start is None else "page load or capture"
+        result["error"] = TimeoutError(f"{stage} timed out for {sc['name']}")
         win.destroy()
         Gtk.main_quit()
         return False
 
     wv.connect("load-changed", on_load)
-    timer_id = GLib.timeout_add(8000, on_timeout)
+    timer_id = GLib.timeout_add(20000, on_timeout)
     wv.load_uri("about:blank")
     Gtk.main()
     if not result["timed_out"]:

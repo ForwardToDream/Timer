@@ -23,6 +23,8 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-on-failure: true
+          shared-key: restpulse-${{ matrix.os }}
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
@@ -41,9 +43,11 @@ jobs:
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "1"
+          GSETTINGS_BACKEND: memory
         run: |
           export PATH="/usr/bin:$PATH"
-          xvfb-run -a -s '-screen 0 1440x900x24 -extension GLX' ./tests/run.sh
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -extension GLX' ./tests/run.sh
       - name: Save failure evidence
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
