@@ -320,6 +320,14 @@ SCENARIOS = [
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'snooze_break' && x.args.minutes === 10)) return 'snoozeLongBtn failed';
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'skip_phase' && x.args.force === false)) return 'skipBtn failed';
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'pause_break')) return 'pauseBreakBtn failed';
+  // Canvas low-res buffer & flushed raster micro-benchmark guardrail
+  const zenEl = document.getElementById('zenCanvas');
+  if (zenEl.width * zenEl.height > 640 * 360 * 1.05) return 'zenCanvas buffer too large: ' + zenEl.width + 'x' + zenEl.height;
+  const zenCtx = zenEl.getContext('2d');
+  const t0 = performance.now();
+  for (let i = 0; i < 12; i++) { window.RestPulseZen.renderFrame(0.041); zenCtx.getImageData(0, 0, 2, 2); }
+  const msPerFrame = (performance.now() - t0) / 12;
+  if (msPerFrame > 8.0) return 'zenCanvas too slow: ' + msPerFrame.toFixed(2) + 'ms/frame';
   return 'OK';
 })()
 """,

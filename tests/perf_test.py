@@ -81,9 +81,24 @@ def test_release_binary_budget_if_built() -> None:
     print(f"OK  Release binary size ({mb:.2f} MB / {MAX_RELEASE_MB:.0f} MB cap)")
 
 
+def test_break_compositor_perf_guardrails() -> None:
+    break_css = (UI_DIR / "styles" / "break.css").read_text(encoding="utf-8")
+    assert "backdrop-filter:" not in break_css, (
+        "break.css must not use backdrop-filter over the live animated canvas (causes per-frame blur readbacks)"
+    )
+    assert "filter: drop-shadow" not in break_css, (
+        "break.css must not apply filter: drop-shadow on animated SVG ring elements"
+    )
+    assert "ambient-aura" not in break_css, (
+        "break.css must not keep the occluded fullscreen ambient-aura animation layer"
+    )
+    print("OK  Break compositor guardrails (0 backdrop-filter, 0 SVG drop-shadow, 0 occluded aura)")
+
+
 def main() -> int:
     test_frontend_payload_budget()
     test_source_modularity_line_caps()
+    test_break_compositor_perf_guardrails()
     test_release_binary_budget_if_built()
     return 0
 

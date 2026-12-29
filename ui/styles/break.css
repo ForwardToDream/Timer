@@ -24,23 +24,6 @@ body.break-page {
   background: var(--break-bg);
 }
 
-.ambient-aura {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0;
-  background:
-    radial-gradient(circle at 50% 44%, var(--break-aura-1), transparent 56%),
-    radial-gradient(circle at 76% 74%, var(--break-aura-2), transparent 64%);
-  transition: opacity 0.85s ease;
-}
-
-.break-screen.entered .ambient-aura {
-  opacity: 1;
-  animation: ambient-breathe 8s ease-in-out infinite alternate;
-}
-
 .zen-canvas {
   position: absolute;
   inset: 0;
@@ -75,17 +58,6 @@ body.break-page {
   z-index: 5;
   opacity: 0;
   pointer-events: none;
-}
-
-@keyframes ambient-breathe {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.72;
-  }
-  100% {
-    transform: scale(1.05);
-    opacity: 1;
-  }
 }
 
 .break-top-pill,
@@ -146,14 +118,12 @@ body.break-page {
 
 @media (prefers-reduced-motion: reduce) {
   .break-screen,
-  .ambient-aura,
   .break-top-pill,
   .ring-wrapper,
   .break-headline,
   .mindful-strip,
   .break-bottom,
-  .break-floating-actions,
-  .ring-head-glow {
+  .break-floating-actions {
     animation: none !important;
   }
 
@@ -173,11 +143,9 @@ body.break-page {
   gap: 7px;
   padding: 6.5px 14px;
   border-radius: 999px;
-  background: var(--bg-glass);
+  background: var(--bg-glass-strong);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  box-shadow: var(--shadow-pill);
+  box-shadow: var(--shadow-pill), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   font-size: 12.5px;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -238,13 +206,12 @@ body.break-page {
   stroke-width: 2.8;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-  filter: drop-shadow(0 0 8px rgba(107, 191, 142, 0.32));
 }
 
 .ring-head-glow {
   fill: url(#dewGlowGrad);
+  opacity: 0.85;
   transition: opacity 0.3s ease;
-  animation: dew-pulse 4s ease-in-out infinite;
 }
 
 .ring-head {
@@ -281,15 +248,6 @@ body.break-page {
 .breath-guide-orb {
   fill: var(--ring-end);
   opacity: 0.85;
-}
-
-@keyframes dew-pulse {
-  0%, 100% {
-    opacity: 0.65;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 
 .ring-inner {
@@ -337,11 +295,9 @@ body.break-page {
   gap: 4px;
   padding: 5px;
   border-radius: 999px;
-  background: var(--bg-glass);
+  background: var(--bg-glass-strong);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-card), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .mindful-item {
@@ -382,9 +338,7 @@ body.break-page {
   border-radius: 999px;
   background: var(--bg-glass-strong);
   border: 1px solid var(--border-hairline);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  box-shadow: var(--shadow-pill);
+  box-shadow: var(--shadow-pill), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .break-floating-actions {
@@ -554,9 +508,7 @@ body.break-page {
   background: var(--bg-glass-strong);
   border: 1px solid var(--border-hairline);
   color: var(--text-secondary);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-  box-shadow: var(--shadow-pill);
+  box-shadow: var(--shadow-pill), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   display: grid;
   place-items: center;
   cursor: pointer;

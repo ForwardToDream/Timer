@@ -10,14 +10,23 @@
   const INHALE_FRACTION = 0.4;
   const ENTRANCE_DUR = 1.05;
 
+  // Soft atmospheric light/shadow needs no native 1080p/4K rasterization:
+  // capping the backing buffer to 640x360 and letting the compositor bilinearly
+  // upscale cuts fill-rate by 9x-16x while making dappled light even smoother.
+  const MAX_BUF_W = 640;
+  const MAX_BUF_H = 360;
+  const STEADY_FRAME_MS = 1000 / 24;
+  const PULSE_FRAME_MS = 1000 / 36;
+
   const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const darkSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
   let width = 0;
   let height = 0;
-  let dpr = 1;
+  let bufW = 1;
+  let bufH = 1;
   let rafId = null;
-  let lastTs = 0;
+  let lastRenderTs = 0;
   let elapsed = 2.0;
   let entranceState = "waiting"; // "waiting" | "running" | "done"
   let entranceStartTs = 0;
@@ -32,19 +41,43 @@
   let themeMode = "auto";
   let osResolvedTheme = null; // "light" | "dark" from Rust theme.rs
   let circadianOverride = null; // optional override for deterministic tests
+  let cachedCircadian = "day";
+  let lastCircadianCheckMs = 0;
+  let lastDomCircadian = "";
 
   const dialCenter = { x: 0, y: 0, radius: 130 };
   const pointerTarget = { x: 0, y: 0 };
   const pointerSmooth = { x: 0, y: 0 };
   const pulses = [];
 
-  // Offscreen procedural washi paper grain (ultra-low cost)
+  // Offscreen procedural washi paper grain (baked once into static baseLayer)
   const grainCanvas = document.createElement("canvas");
   grainCanvas.width = 128;
   grainCanvas.height = 128;
   const grainCtx = grainCanvas.getContext("2d");
   let grainLight = null;
   let grainDark = null;
+
+  // Pre-baked static layers & reusable gradient sprites (0 gradient allocations/frame)
+  const baseLayer = document.createElement("canvas");
+  const baseCtx = baseLayer.getContext("2d", { alpha: false });
+  const beamSprite = document.createElement("canvas");
+  beamSprite.width = 64;
+  beamSprite.height = 1;
+  const beamCtx = beamSprite.getContext("2d");
+  const shadowSprite = document.createElement("canvas");
+  shadowSprite.width = 64;
+  shadowSprite.height = 64;
+  const shadowCtx = shadowSprite.getContext("2d");
+  const clearingSprite = document.createElement("canvas");
+  clearingSprite.width = 96;
+  clearingSprite.height = 96;
+  const clearingCtx = clearingSprite.getContext("2d");
+  const moteSprite = document.createElement("canvas");
+  moteSprite.width = 16;
+  moteSprite.height = 16;
+  const moteCtx = moteSprite.getContext("2d");
+  let bakedKey = "";
 
   function buildGrain() {
     if (!grainCtx) return;
@@ -57,30 +90,36 @@
       img.data[i + 3] = 9;
     }
     grainCtx.putImageData(img, 0, 0);
-    grainLight = ctx.createPattern(grainCanvas, "repeat");
+    grainLight = baseCtx ? baseCtx.createPattern(grainCanvas, "repeat") : null;
 
     for (let i = 0; i < img.data.length; i += 4) {
       img.data[i + 3] = 7;
     }
     grainCtx.putImageData(img, 0, 0);
-    grainDark = ctx.createPattern(grainCanvas, "repeat");
+    grainDark = baseCtx ? baseCtx.createPattern(grainCanvas, "repeat") : null;
   }
 
-  function getCircadianPhase() {
+  function getCircadianPhase(force = false) {
     if (circadianOverride) return circadianOverride;
+    const nowMs = performance.now();
+    if (!force && lastCircadianCheckMs > 0 && nowMs - lastCircadianCheckMs < 30_000) {
+      return cachedCircadian;
+    }
+    lastCircadianCheckMs = nowMs;
     const now = new Date();
     const hour = now.getHours() + now.getMinutes() / 60;
-    if (hour >= 5.0 && hour < 9.0) return "dawn";
-    if (hour >= 9.0 && hour < 16.5) return "day";
-    if (hour >= 16.5 && hour < 20.5) return "dusk";
-    return "night";
+    if (hour >= 5.0 && hour < 9.0) cachedCircadian = "dawn";
+    else if (hour >= 9.0 && hour < 16.5) cachedCircadian = "day";
+    else if (hour >= 16.5 && hour < 20.5) cachedCircadian = "dusk";
+    else cachedCircadian = "night";
+    return cachedCircadian;
   }
 
   function isDarkActive(circadian) {
     const mode = themeMode || document.documentElement.getAttribute("data-theme") || "auto";
     if (mode === "dark") return true;
     if (mode === "light") return false;
-    // Auto mode: prefer dark when OS prefers dark OR during late night (20:30–05:00)
+    // Auto mode: prefer dark when OS prefers dark OR during late night (20:30-05:00)
     if (circadian === "night") return true;
     if (osResolvedTheme === "dark") return true;
     if (osResolvedTheme === "light") return false;
@@ -241,14 +280,93 @@
   function getPalette() {
     const circadian = getCircadianPhase();
     const dark = isDarkActive(circadian);
-    document.documentElement.setAttribute("data-circadian", circadian);
-    return dark ? DARK_PALETTES[circadian] : LIGHT_PALETTES[circadian];
+    if (circadian !== lastDomCircadian) {
+      lastDomCircadian = circadian;
+      document.documentElement.setAttribute("data-circadian", circadian);
+    }
+    const pal = dark ? DARK_PALETTES[circadian] : LIGHT_PALETTES[circadian];
+    ensureBakedSprites(circadian, pal);
+    return pal;
+  }
+
+  function ensureBakedSprites(circadian, pal) {
+    const key = `${circadian}|${pal.dark ? 1 : 0}|${bufW}x${bufH}`;
+    if (key === bakedKey) return;
+    bakedKey = key;
+
+    // 1. Pre-bake static base wash + washi paper grain once per resize/palette
+    if (baseCtx) {
+      baseLayer.width = bufW;
+      baseLayer.height = bufH;
+      const bg = baseCtx.createLinearGradient(0, 0, bufW, bufH);
+      bg.addColorStop(0, pal.bgTop);
+      bg.addColorStop(0.55, pal.bgMid);
+      bg.addColorStop(1, pal.bgBot);
+      baseCtx.fillStyle = bg;
+      baseCtx.fillRect(0, 0, bufW, bufH);
+      const pattern = pal.dark ? grainDark : grainLight;
+      if (pattern) {
+        baseCtx.fillStyle = pattern;
+        baseCtx.fillRect(0, 0, bufW, bufH);
+      }
+    }
+
+    // 2. Pre-bake 64x1 light shaft strip (drawn with globalAlpha per shaft)
+    if (beamCtx) {
+      beamCtx.clearRect(0, 0, 64, 1);
+      const g = beamCtx.createLinearGradient(0, 0, 64, 0);
+      g.addColorStop(0, `rgba(${pal.beamRgb}, 0)`);
+      g.addColorStop(0.5, `rgba(${pal.beamRgb}, 1)`);
+      g.addColorStop(1, `rgba(${pal.beamRgb}, 0)`);
+      beamCtx.fillStyle = g;
+      beamCtx.fillRect(0, 0, 64, 1);
+    }
+
+    // 3. Pre-bake 64x64 canopy shadow blob sprite (drawn with globalAlpha per blob)
+    if (shadowCtx) {
+      shadowCtx.clearRect(0, 0, 64, 64);
+      const sg = shadowCtx.createRadialGradient(32, 32, 2.5, 32, 32, 32);
+      sg.addColorStop(0, `rgba(${pal.shadowCore}, 1)`);
+      sg.addColorStop(0.58, `rgba(${pal.shadowEdge}, 0.42)`);
+      sg.addColorStop(1, `rgba(${pal.shadowEdge}, 0)`);
+      shadowCtx.fillStyle = sg;
+      shadowCtx.fillRect(0, 0, 64, 64);
+    }
+
+    // 4. Pre-bake 96x96 calm sunlit/moonlit clearing sprite
+    if (clearingCtx) {
+      clearingCtx.clearRect(0, 0, 96, 96);
+      const cg = clearingCtx.createRadialGradient(48, 48, 5, 48, 48, 48);
+      cg.addColorStop(0, pal.clearingInner);
+      cg.addColorStop(0.58, pal.clearingMid);
+      cg.addColorStop(1, pal.clearingOuter);
+      clearingCtx.fillStyle = cg;
+      clearingCtx.fillRect(0, 0, 96, 96);
+    }
+
+    // 5. Pre-bake 16x16 dust mote glow sprite
+    if (moteCtx) {
+      moteCtx.clearRect(0, 0, 16, 16);
+      const mg = moteCtx.createRadialGradient(8, 8, 0, 8, 8, 8);
+      mg.addColorStop(0, `rgba(${pal.moteRgb}, 1)`);
+      mg.addColorStop(0.5, `rgba(${pal.moteRgb}, 0.35)`);
+      mg.addColorStop(1, `rgba(${pal.moteRgb}, 0)`);
+      moteCtx.fillStyle = mg;
+      moteCtx.fillRect(0, 0, 16, 16);
+    }
   }
 
   // Asymmetric 4s inhale / 6s exhale HRV resonance wave (0..1) via shared helper
   function computeBreath(sec) {
     return window.RestPulseShared.computeBreath(sec, BREATH_PERIOD, INHALE_FRACTION);
   }
+
+  const beamSpecs = [
+    { u: 0.14, w: 0.13, speed: 0.17, phase: 0.4, mul: 0.82 },
+    { u: 0.36, w: 0.16, speed: 0.13, phase: 1.9, mul: 1.0 },
+    { u: 0.56, w: 0.14, speed: 0.19, phase: 3.3, mul: 0.92 },
+    { u: 0.78, w: 0.15, speed: 0.15, phase: 4.8, mul: 0.78 },
+  ];
 
   const canopyBlobs = [
     { bx: 0.08, by: 0.12, rx: 0.22, ry: 0.11, angle: -0.48, phase: 0.3, speed: 0.28, swayX: 22, swayY: 12, depth: 0.92 },
@@ -277,12 +395,12 @@
 
   function seedMotes() {
     motes.length = 0;
-    const count = Math.min(28, Math.max(14, Math.floor((width * height) / 42000)));
+    const count = Math.min(22, Math.max(12, Math.floor((width * height) / 55000)));
     for (let i = 0; i < count; i++) {
       motes.push({
         x: rand(0.06, 0.94),
         y: rand(0.08, 0.92),
-        r: rand(1.1, 2.5),
+        r: rand(1.2, 2.5),
         vx: rand(-0.0035, 0.006),
         vy: rand(-0.009, -0.0035),
         phase: rand(0, TAU),
@@ -308,14 +426,17 @@
   }
 
   function resize() {
-    width = window.innerWidth;
-    height = window.innerHeight;
-    // Soft atmospheric canvas needs no 2x 4K oversampling; keep fill-rate light on large displays.
-    const rawDpr = window.devicePixelRatio || 1;
-    dpr = width * height > 2_000_000 ? 1 : Math.min(rawDpr, 1.5);
-    canvas.width = Math.max(1, Math.floor(width * dpr));
-    canvas.height = Math.max(1, Math.floor(height * dpr));
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    width = Math.max(1, window.innerWidth);
+    height = Math.max(1, window.innerHeight);
+    const scale = Math.min(1, MAX_BUF_W / width, MAX_BUF_H / height);
+    bufW = Math.max(1, Math.round(width * scale));
+    bufH = Math.max(1, Math.round(height * scale));
+    canvas.width = bufW;
+    canvas.height = bufH;
+    ctx.setTransform(bufW / width, 0, 0, bufH / height, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "low";
+    bakedKey = "";
     syncDialCenter();
     if (motes.length === 0) seedMotes();
     // Immediately repaint after canvas buffer reallocation to eliminate 1-frame blank tear.
@@ -354,9 +475,10 @@
     if (opts.theme) themeMode = opts.theme;
     if (opts.resolvedTheme) osResolvedTheme = opts.resolvedTheme;
     if (opts.circadian !== undefined) circadianOverride = opts.circadian;
-    const circadian = getCircadianPhase();
+    const circadian = getCircadianPhase(true);
     const dark = isDarkActive(circadian);
     document.documentElement.setAttribute("data-effective-theme", dark ? "dark" : "light");
+    bakedKey = "";
     if (reducedMotionQuery.matches) renderFrame(0);
   }
 
@@ -372,7 +494,7 @@
       startR: fromCenter ? dialCenter.radius * 0.96 : 10,
       endR: fromCenter ? Math.min(width, height) * 0.44 : 135,
     });
-    if (pulses.length > 8) pulses.shift();
+    if (pulses.length > 6) pulses.shift();
     if (reducedMotionQuery.matches) renderFrame(0);
   }
 
@@ -404,7 +526,6 @@
     let completedNow = false;
     if (entranceState === "running") {
       entranceT = Math.min(1.0, Math.max(0.0, (performance.now() - entranceStartTs) / (ENTRANCE_DUR * 1000)));
-      ctx.clearRect(0, 0, width, height);
       if (entranceT >= 1.0) {
         entranceState = "done";
         completedNow = true;
@@ -420,22 +541,15 @@
     updateBreathGuideVisual(breath, cycleFraction);
     const pal = getPalette();
 
-    // 1. Eye-soothing warm washi / deep forest-slate wash
-    const base = ctx.createLinearGradient(0, 0, width, height);
-    base.addColorStop(0, pal.bgTop);
-    base.addColorStop(0.55, pal.bgMid);
-    base.addColorStop(1, pal.bgBot);
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, width, height);
+    // 1. Pre-baked base washi / forest-slate wash + paper grain (1 blit, 0 gradients)
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(baseLayer, 0, 0, width, height);
+    ctx.globalCompositeOperation = "source-over";
 
     // 2. Soft diagonal shafts synced to 4s inhale / 6s exhale HRV resonance
     const beamShift = pointerSmooth.x * 34;
-    const beamSpecs = [
-      { u: 0.14, w: 0.13, speed: 0.17, phase: 0.4, mul: 0.82 },
-      { u: 0.36, w: 0.16, speed: 0.13, phase: 1.9, mul: 1.0 },
-      { u: 0.56, w: 0.14, speed: 0.19, phase: 3.3, mul: 0.92 },
-      { u: 0.78, w: 0.15, speed: 0.15, phase: 4.8, mul: 0.78 },
-    ];
+    const beamH = height * 1.85;
     for (let i = 0; i < beamSpecs.length; i++) {
       const b = beamSpecs[i];
       const bx =
@@ -447,20 +561,18 @@
       ctx.save();
       ctx.translate(bx, -height * 0.14);
       ctx.rotate(0.42);
-      const g = ctx.createLinearGradient(0, 0, bw, 0);
-      const a = pal.beamPeak * b.mul * (0.82 + breath * 0.18);
-      g.addColorStop(0, `rgba(${pal.beamRgb}, 0)`);
-      g.addColorStop(0.5, `rgba(${pal.beamRgb}, ${a.toFixed(4)})`);
-      g.addColorStop(1, `rgba(${pal.beamRgb}, 0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, bw, height * 1.85);
+      ctx.globalAlpha = pal.beamPeak * b.mul * (0.82 + breath * 0.18);
+      ctx.drawImage(beamSprite, 0, 0, bw, beamH);
       ctx.restore();
     }
 
-    // 3. Soft dappled canopy penumbra shadows around balanced perimeter
+    // 3. Soft dappled canopy penumbra shadows via pre-baked 64x64 sprite blits
     const wind = Math.sin(elapsed * 0.42) * 0.75 + Math.sin(elapsed * 0.96 + 0.9) * 0.25;
     const pShiftX = pointerSmooth.x * -30;
     const pShiftY = pointerSmooth.y * -18;
+    const refDim = Math.max(width, height * 1.25);
+    const invGuardW = 1 / (width * 0.34);
+    const invGuardH = 1 / (height * 0.40);
 
     for (let i = 0; i < canopyBlobs.length; i++) {
       const s = canopyBlobs[i];
@@ -473,50 +585,32 @@
         s.by * height +
         Math.cos(elapsed * s.speed * 0.82 + s.phase) * s.swayY +
         pShiftY * s.depth;
-      const rx = Math.max(85, s.rx * Math.max(width, height * 1.25));
-      const ry = Math.max(42, s.ry * Math.max(width, height * 1.25));
+      const rx = Math.max(85, s.rx * refDim);
+      const ry = Math.max(42, s.ry * refDim);
 
-      const distNorm = Math.hypot(
-        (x - dialCenter.x) / (width * 0.34),
-        (y - dialCenter.y) / (height * 0.40)
-      );
+      const dx = (x - dialCenter.x) * invGuardW;
+      const dy = (y - dialCenter.y) * invGuardH;
+      const distNorm = Math.hypot(dx, dy);
       const centerGuard = Math.min(1, Math.max(0.14, (distNorm - 0.32) * 1.25));
-      const alphaCore = pal.shadowMul * s.depth * centerGuard;
 
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(s.angle + Math.sin(elapsed * 0.32 + s.phase) * 0.06);
-      ctx.scale(1, ry / rx);
-
-      const sg = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
-      sg.addColorStop(0, `rgba(${pal.shadowCore}, ${alphaCore.toFixed(4)})`);
-      sg.addColorStop(0.58, `rgba(${pal.shadowEdge}, ${(alphaCore * 0.42).toFixed(4)})`);
-      sg.addColorStop(1, `rgba(${pal.shadowEdge}, 0)`);
-
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, TAU);
-      ctx.fill();
+      ctx.globalAlpha = pal.shadowMul * s.depth * centerGuard;
+      ctx.drawImage(shadowSprite, -rx, -ry, rx * 2, ry * 2);
       ctx.restore();
     }
 
     // 4. Calm sunlit / moonlit clearing breathing gently with 4s/6s curve
+    ctx.globalAlpha = 1;
     const clearR = Math.min(width, height) * (0.41 + breath * 0.075);
-    const cg = ctx.createRadialGradient(
-      dialCenter.x,
-      dialCenter.y,
-      dialCenter.radius * 0.15,
-      dialCenter.x,
-      dialCenter.y,
-      clearR
+    ctx.drawImage(
+      clearingSprite,
+      dialCenter.x - clearR,
+      dialCenter.y - clearR,
+      clearR * 2,
+      clearR * 2
     );
-    cg.addColorStop(0, pal.clearingInner);
-    cg.addColorStop(0.58, pal.clearingMid);
-    cg.addColorStop(1, pal.clearingOuter);
-    ctx.fillStyle = cg;
-    ctx.beginPath();
-    ctx.arc(dialCenter.x, dialCenter.y, clearR, 0, TAU);
-    ctx.fill();
 
     // 5. Whisper-soft interactive light ripples
     for (let i = pulses.length - 1; i >= 0; i--) {
@@ -531,14 +625,14 @@
       const a = pal.pulseAlpha * Math.min(1, u / 0.15) * Math.pow(1 - u, 1.8);
       if (a <= 0.002) continue;
 
-      ctx.strokeStyle = `rgba(${pal.pulseRgb}, ${a.toFixed(4)})`;
-      ctx.lineWidth = 1.1 * (1 - u * 0.4);
+      ctx.strokeStyle = `rgba(${pal.pulseRgb}, ${a.toFixed(3)})`;
+      ctx.lineWidth = 1.2 * (1 - u * 0.4);
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, TAU);
       ctx.stroke();
     }
 
-    // 6. Quiet sunlit dust motes drifting slowly upward
+    // 6. Quiet sunlit dust motes via pre-baked 16x16 glow sprite
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i];
       m.x = (m.x + m.vx * dt + 1) % 1;
@@ -547,27 +641,14 @@
       const mx = m.x * width + Math.sin(elapsed * 0.44 + m.phase) * 9;
       const my = m.y * height;
       const shimmer = 0.24 + 0.76 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * m.freq + m.phase), 2);
-      const a = pal.moteMaxAlpha * shimmer;
+      const mr = m.r * 2.4;
 
-      const mg = ctx.createRadialGradient(mx, my, 0, mx, my, m.r * 2.4);
-      mg.addColorStop(0, `rgba(${pal.moteRgb}, ${a.toFixed(4)})`);
-      mg.addColorStop(0.5, `rgba(${pal.moteRgb}, ${(a * 0.35).toFixed(4)})`);
-      mg.addColorStop(1, `rgba(${pal.moteRgb}, 0)`);
-
-      ctx.fillStyle = mg;
-      ctx.beginPath();
-      ctx.arc(mx, my, m.r * 2.4, 0, TAU);
-      ctx.fill();
+      ctx.globalAlpha = pal.moteMaxAlpha * shimmer;
+      ctx.drawImage(moteSprite, mx - mr, my - mr, mr * 2, mr * 2);
     }
+    ctx.globalAlpha = 1;
 
-    // 7. Subtle tactile washi paper grain
-    const pattern = pal.dark ? grainDark : grainLight;
-    if (pattern) {
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, width, height);
-    }
-
-    // 8. Stage-1 center Ripple Bloom feathered alpha mask (only active for 1.05s entrance)
+    // 7. Center Ripple Bloom feathered alpha mask (only active for 1.05s entrance)
     if (entranceT < 0.985) {
       const e = 1 - Math.pow(1 - entranceT, 3);
       const cx = width * 0.5;
@@ -607,11 +688,20 @@
   }
 
   function loop(ts) {
-    if (!lastTs) lastTs = ts;
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
-    lastTs = ts;
+    if (!lastRenderTs) lastRenderTs = ts;
+    const elapsedMs = ts - lastRenderTs;
+    const targetMs =
+      entranceState === "running"
+        ? 0
+        : pulses.length > 0
+          ? PULSE_FRAME_MS
+          : STEADY_FRAME_MS;
 
-    renderFrame(dt);
+    if (elapsedMs >= targetMs || entranceState === "running") {
+      const dt = Math.min(0.08, Math.max(0.001, elapsedMs / 1000));
+      lastRenderTs = ts;
+      renderFrame(dt);
+    }
 
     if (!document.hidden && !reducedMotionQuery.matches) {
       rafId = requestAnimationFrame(loop);
@@ -622,7 +712,7 @@
 
   function start() {
     if (rafId !== null) return;
-    lastTs = 0;
+    lastRenderTs = 0;
     if (reducedMotionQuery.matches) {
       syncDialCenter();
       renderFrame(0);
@@ -657,29 +747,13 @@
     resize();
   });
 
-  // React to dynamic OS DPI / scale-factor changes even when logical viewport size stays constant.
-  let dprMediaQuery = null;
-  function watchDprChange() {
-    if (dprMediaQuery && dprMediaQuery.removeEventListener) {
-      dprMediaQuery.removeEventListener("change", onDprChange);
-    }
-    dprMediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
-    if (dprMediaQuery.addEventListener) {
-      dprMediaQuery.addEventListener("change", onDprChange, { once: true });
-    }
-  }
-  function onDprChange() {
-    resize();
-    watchDprChange();
-  }
-  watchDprChange();
-
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop();
     else start();
   });
 
   const themeObserver = new MutationObserver(() => {
+    bakedKey = "";
     if (reducedMotionQuery.matches) renderFrame(0);
   });
   themeObserver.observe(document.documentElement, {

@@ -29,6 +29,12 @@ struct TrayRuntime {
     settings_item: MenuItem<Wry>,
     quit_item: MenuItem<Wry>,
     last_locale: String,
+    last_status_text: String,
+    last_pause_label: String,
+    last_action_locked: Option<bool>,
+    last_tooltip: String,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    last_short_label: String,
     last_icon_key: Option<TrayIconKey>,
 }
 
@@ -136,6 +142,12 @@ where
         settings_item,
         quit_item,
         last_locale: initial.locale.clone(),
+        last_status_text: String::new(),
+        last_pause_label: String::new(),
+        last_action_locked: None,
+        last_tooltip: String::new(),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        last_short_label: String::new(),
         last_icon_key: None,
     };
 
@@ -173,19 +185,32 @@ pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
         }
     };
 
-    let _ = rt.status_item.set_text(&status_text);
-    let _ = rt
-        .toggle_pause_item
-        .set_text(if snap.paused { &s.resume } else { &s.pause });
+    if rt.last_status_text != status_text {
+        let _ = rt.status_item.set_text(&status_text);
+        rt.last_status_text = status_text;
+    }
+
+    let pause_label = if snap.paused { &s.resume } else { &s.pause };
+    if rt.last_pause_label != *pause_label {
+        let _ = rt.toggle_pause_item.set_text(pause_label);
+        rt.last_pause_label = pause_label.clone();
+    }
 
     let action_locked = snap.phase == Phase::Breaking
         && !snap.paused
         && (snap.strict_mode || snap.cooldown_remaining_secs > 0);
-    let _ = rt.toggle_pause_item.set_enabled(!action_locked);
-    let _ = rt.skip_item.set_enabled(!action_locked);
-    let _ = rt.reset_item.set_enabled(!action_locked);
+    if rt.last_action_locked != Some(action_locked) {
+        let _ = rt.toggle_pause_item.set_enabled(!action_locked);
+        let _ = rt.skip_item.set_enabled(!action_locked);
+        let _ = rt.reset_item.set_enabled(!action_locked);
+        rt.last_action_locked = Some(action_locked);
+    }
 
-    let _ = rt.tray.set_tooltip(Some(&format!("RestPulse · {mm_ss}")));
+    let tooltip = format!("RestPulse · {mm_ss}");
+    if rt.last_tooltip != tooltip {
+        let _ = rt.tray.set_tooltip(Some(&tooltip));
+        rt.last_tooltip = tooltip;
+    }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -197,7 +222,10 @@ pub fn sync_tray(app: &AppHandle, snap: &TimerSnapshot) {
                 Phase::Breaking => format!("{} {mm_ss}", s.short_rest),
             }
         };
-        let _ = rt.tray.set_title(Some(&short_label));
+        if rt.last_short_label != short_label {
+            let _ = rt.tray.set_title(Some(&short_label));
+            rt.last_short_label = short_label;
+        }
     }
 
     let key = TrayIconKey::from_snapshot(snap);

@@ -61,7 +61,11 @@
   let activeMindful = 0;
   let previewBreakMinutes = 10;
   let latestSnapshot = null;
-  let activeLocale = "en";
+  let activeLocale = "";
+  let lastThemeKey = "";
+  let lastBadgeIcon = "";
+  let lastShortcutKey = "";
+  let lastRingRatio = -1;
   let strictUnlocked = false;
   let snoozeMinutes = 5;
   let alternateSnoozeMinutes = 10;
@@ -183,23 +187,39 @@
 
   function renderShortcutHint(snap, inCooldown) {
     const locked = snap.strict_mode && !strictUnlocked;
-    shortcutHintEl.classList.toggle("hidden", inCooldown || (!snap.is_preview && !locked));
-    if (inCooldown) return;
-    if (snap.is_preview) {
+    const mode = inCooldown ? "none" : snap.is_preview ? "preview" : locked ? "locked" : "none";
+    shortcutHintEl.classList.toggle("hidden", mode === "none");
+    if (mode === "none" || mode === lastShortcutKey) return;
+    lastShortcutKey = mode;
+    if (mode === "preview") {
       shortcutHintEl.innerHTML = `${renderKeycaps(["Esc"])} ${ICONS.closeSvg}`;
-    } else if (locked) {
+    } else if (mode === "locked") {
       shortcutHintEl.innerHTML = `${ICONS.holdSvg}<span class="tabular">1.5s</span><span>·</span>${renderKeycaps(EMERGENCY_CAPS)} ${ICONS.skipSvg}`;
     }
   }
 
+  function setBadgeIcon(svg) {
+    if (svg === lastBadgeIcon) return;
+    lastBadgeIcon = svg;
+    badgeIconEl.innerHTML = svg;
+  }
+
   function renderSnapshot(snap) {
     latestSnapshot = snap;
-    const effectiveTheme = applyTheme(snap.theme, snap.resolved_theme, snap.ambient_luminance);
+    const themeKey = `${snap.theme || "auto"}|${snap.resolved_theme || ""}|${snap.ambient_luminance ?? ""}`;
+    let effectiveTheme = document.documentElement.getAttribute("data-effective-theme") || "light";
+    if (themeKey !== lastThemeKey) {
+      lastThemeKey = themeKey;
+      effectiveTheme = applyTheme(snap.theme, snap.resolved_theme, snap.ambient_luminance);
+    }
     if (breakScreen.classList.contains("entered")) {
       applyInitialLuminanceRamp(snap.ambient_luminance, effectiveTheme);
     }
     window.RestPulseZen?.setBreathGuide?.(Boolean(snap.breath_guide_enabled));
-    activeLocale = I18n.applyDOM(snap.locale);
+    const resolvedLoc = I18n.resolve(snap.locale);
+    if (resolvedLoc !== activeLocale) {
+      activeLocale = I18n.applyDOM(snap.locale);
+    }
     const t = (k) => I18n.t(activeLocale, k);
 
     if (!snap.strict_mode || snap.phase !== "breaking" || snap.is_preview) {
@@ -214,7 +234,24 @@
     const inCooldown = snap.phase === "breaking" && cooldownSecs > 0;
 
     countdownEl.textContent = formatDisplayTime(displaySecs, snap);
-    ringEl.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - ratio)}`;
+    if (Math.abs(ratio - lastRingRatio) > 0.0002) {
+      lastRingRatio = ratio;
+      ringEl.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - ratio)}`;
+      if (ringHeadEl && ringHeadGlowEl) {
+        const visible = ratio > 0.004;
+        ringHeadEl.style.opacity = visible ? "1" : "0";
+        ringHeadGlowEl.style.opacity = visible ? "0.85" : "0";
+        if (visible) {
+          const angle = ratio * Math.PI * 2;
+          const hx = (130 + RING_RADIUS * Math.cos(angle)).toFixed(2);
+          const hy = (130 + RING_RADIUS * Math.sin(angle)).toFixed(2);
+          ringHeadEl.setAttribute("cx", hx);
+          ringHeadEl.setAttribute("cy", hy);
+          ringHeadGlowEl.setAttribute("cx", hx);
+          ringHeadGlowEl.setAttribute("cy", hy);
+        }
+      }
+    }
 
     // 30s deep-stillness auto-dimming to relax tired eyes & invite closing them
     const elapsedBreak =
@@ -226,26 +263,14 @@
       deepDimVeil.classList.toggle("active", shouldDeepDim);
     }
 
-    if (ringHeadEl && ringHeadGlowEl) {
-      const visible = ratio > 0.004;
-      ringHeadEl.style.opacity = visible ? "1" : "0";
-      ringHeadGlowEl.style.opacity = visible ? "1" : "0";
-      if (visible) {
-        const angle = ratio * Math.PI * 2;
-        const hx = (130 + RING_RADIUS * Math.cos(angle)).toFixed(2);
-        const hy = (130 + RING_RADIUS * Math.sin(angle)).toFixed(2);
-        ringHeadEl.setAttribute("cx", hx);
-        ringHeadEl.setAttribute("cy", hy);
-        ringHeadGlowEl.setAttribute("cx", hx);
-        ringHeadGlowEl.setAttribute("cy", hy);
-      }
+    const customMsg = (snap.custom_message || "").trim();
+    const nextHeadline = customMsg || t("headline");
+    if (headlineEl.textContent !== nextHeadline) {
+      headlineEl.textContent = nextHeadline;
     }
 
-    const customMsg = (snap.custom_message || "").trim();
-    headlineEl.textContent = customMsg || t("headline");
-
     if (snap.is_preview) {
-      badgeIconEl.innerHTML = ICONS.eye;
+      setBadgeIcon(ICONS.eye);
       badgeTextEl.textContent = t("preview");
       sublabelEl.textContent = `${previewBreakMinutes}m`;
       cooldownPillEl.classList.add("hidden");
@@ -268,7 +293,7 @@
     snoozeLongBtn.setAttribute("aria-label", `${t("snooze")} +${alternateSnoozeMinutes}m`);
 
     if (inCooldown) {
-      badgeIconEl.innerHTML = snap.strict_mode ? ICONS.lock : ICONS.droplet;
+      setBadgeIcon(snap.strict_mode ? ICONS.lock : ICONS.droplet);
       badgeTextEl.textContent = snap.strict_mode ? t("strict") : t("rest");
       cooldownTextEl.textContent = `${cooldownSecs}s`;
       cooldownPillEl.classList.remove("hidden");
@@ -281,7 +306,7 @@
 
     cooldownPillEl.classList.add("hidden");
     const locked = snap.strict_mode && !strictUnlocked;
-    badgeIconEl.innerHTML = locked ? ICONS.lock : snap.strict_mode ? ICONS.unlock : ICONS.droplet;
+    setBadgeIcon(locked ? ICONS.lock : snap.strict_mode ? ICONS.unlock : ICONS.droplet);
     badgeTextEl.textContent = locked ? t("strict") : snap.strict_mode ? t("unlocked") : t("rest");
     normalActionsEl.classList.toggle("hidden", locked);
     strictUnlockBtn.classList.toggle("hidden", !locked);
