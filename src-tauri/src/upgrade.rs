@@ -7,6 +7,8 @@
 //!    so upgraded binaries clear stale WebView asset caches once on first launch.
 
 use std::fs;
+#[cfg(windows)]
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -17,12 +19,25 @@ pub struct ExeFingerprint {
     modified: Option<SystemTime>,
     #[cfg(unix)]
     ino: u64,
+    #[cfg(windows)]
+    header: Option<Vec<u8>>,
+}
+
+// Windows can preserve timestamps across a same-size replacement. Sample the
+// executable header instead of reading the entire binary on every check.
+#[cfg(windows)]
+fn executable_header(path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take(4096).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 impl ExeFingerprint {
     pub fn capture(path: PathBuf) -> Option<Self> {
         let meta = fs::metadata(&path).ok()?;
         Some(Self {
+            #[cfg(windows)]
+            header: executable_header(&path),
             path,
             len: meta.len(),
             modified: meta.modified().ok(),
@@ -42,6 +57,10 @@ impl ExeFingerprint {
         #[cfg(unix)]
         if std::os::unix::fs::MetadataExt::ino(&meta) != self.ino {
             return true;
+        }
+        #[cfg(windows)]
+        if let (Some(before), Some(after)) = (&self.header, executable_header(&self.path)) {
+            return *before != after;
         }
         false
     }
@@ -92,6 +111,9 @@ mod tests {
         // Simulate dpkg/apt atomic unlink + rename upgrade with identical length
         let new_bin = dir.join("restpulse.dpkg-new");
         fs::write(&new_bin, b"v0.2.7-binary").unwrap();
+        let original_time = fs::metadata(&bin).unwrap().modified().unwrap();
+        fs::OpenOptions::new().write(true).open(&new_bin).unwrap()
+            .set_times(fs::FileTimes::new().set_modified(original_time)).unwrap();
         fs::rename(&new_bin, &bin).unwrap();
         assert!(fp.has_binary_changed());
 
