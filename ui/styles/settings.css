@@ -723,6 +723,98 @@ body.settings-page {
   padding: 2px 2px 0;
 }
 
+.footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-pill {
+  position: relative;
+  overflow: hidden;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.update-pill-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: var(--accent-soft);
+  pointer-events: none;
+  transition: width 0.16s ease;
+}
+
+.update-pill svg,
+.update-pill-label {
+  position: relative;
+  z-index: 1;
+}
+
+.update-pill svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.update-pill:hover:not(:disabled) {
+  background: var(--bg-control);
+  color: var(--text-primary);
+}
+
+.update-pill:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.update-pill.available {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.update-pill.available:hover:not(:disabled) {
+  filter: brightness(1.04);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.update-pill.up-to-date {
+  color: var(--rest);
+}
+
+.update-pill.error {
+  color: var(--pause);
+  border-color: var(--pause-soft);
+}
+
+.update-pill:disabled {
+  cursor: default;
+}
+
+.update-pill svg.spin {
+  animation: rp-spin 0.9s linear infinite;
+}
+
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .save-toast {
   display: inline-flex;
   align-items: center;

@@ -4,6 +4,7 @@ use crate::config::AppConfig;
 use crate::notes::NotesSnapshot;
 use crate::state::{run_action, AppState};
 use crate::timer::TimerSnapshot;
+use crate::updater::UpdateSnapshot;
 use crate::windows;
 use tauri::{AppHandle, Manager};
 
@@ -155,4 +156,24 @@ pub async fn close_tray_menu(app: AppHandle) -> Result<(), String> {
 pub fn quit_app(app: AppHandle) -> Result<(), String> {
     actions::request_quit(&app);
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_update_status(app: AppHandle) -> UpdateSnapshot {
+    actions::get_update_status(&app)
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> Result<UpdateSnapshot, String> {
+    actions::check_for_updates(app, true).await
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<UpdateSnapshot, String> {
+    actions::install_update(app).await
+}
+
+#[tauri::command]
+pub async fn open_release_page(app: AppHandle) -> Result<(), String> {
+    run_action(&app, actions::open_release_page).await
 }

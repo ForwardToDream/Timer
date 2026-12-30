@@ -8,6 +8,7 @@ mod notes;
 mod theme;
 mod timer;
 mod tray_icon;
+mod updater;
 mod upgrade;
 
 // Layer 1 — Shared encapsulated state
@@ -108,6 +109,10 @@ pub fn run() {
             commands::open_settings,
             commands::close_tray_menu,
             commands::quit_app,
+            commands::get_update_status,
+            commands::check_for_updates,
+            commands::install_update,
+            commands::open_release_page,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -132,6 +137,7 @@ pub fn run() {
                 cfg_path,
                 exe_fingerprint,
                 needs_cache_clear,
+                &current_version,
             ));
 
             let initial_snap = handle.state::<AppState>().snapshot();
@@ -150,6 +156,29 @@ pub fn run() {
                 tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
                 state::enqueue(&prewarm_handle, windows::prewarm_tray_menu);
             });
+
+            // Background update checks (20s post-boot, then every 24h while Working).
+            // Disabled under automated test harnesses so offline runs stay hermetic.
+            if std::env::var_os("RESTPULSE_TEST_IPC").is_none()
+                && std::env::var_os("RESTPULSE_DISABLE_UPDATE_CHECK").is_none()
+            {
+                let upd_handle = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                    loop {
+                        let can_check = {
+                            let st = upd_handle.state::<AppState>();
+                            !st.is_quitting()
+                                && st.should_auto_check_updates()
+                                && st.with_timer(|e| e.phase == timer::Phase::Working)
+                        };
+                        if can_check {
+                            let _ = actions::check_for_updates(upd_handle.clone(), false).await;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                    }
+                });
+            }
 
             Ok(())
         })

@@ -32,6 +32,7 @@ pub struct AppConfig {
     pub theme: ThemeMode,
     pub locale: String,
     pub autostart: bool,
+    pub auto_check_updates: bool,
     pub custom_message: String,
     pub pill_position: Option<(i32, i32)>,
 }
@@ -52,6 +53,7 @@ impl Default for AppConfig {
             theme: ThemeMode::Auto,
             locale: "auto".to_string(),
             autostart: true,
+            auto_check_updates: true,
             custom_message: String::new(),
             pill_position: None,
         }

@@ -48,5 +48,12 @@
   "copy": "複製",
   "clear": "清空",
   "recentNotes": "最近紀錄",
-  "done": "完成"
+  "done": "完成",
+  "checkUpdates": "檢查更新",
+  "checkingUpdates": "檢查中…",
+  "upToDate": "已是最新",
+  "updateNow": "更新",
+  "downloading": "下載中…",
+  "installing": "安裝中…",
+  "updateFailed": "更新失敗"
 }

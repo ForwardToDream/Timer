@@ -48,5 +48,12 @@
   "copy": "コピー",
   "clear": "クリア",
   "recentNotes": "履歴",
-  "done": "完了"
+  "done": "完了",
+  "checkUpdates": "更新を確認",
+  "checkingUpdates": "確認中…",
+  "upToDate": "最新です",
+  "updateNow": "更新",
+  "downloading": "ダウンロード中…",
+  "installing": "インストール中…",
+  "updateFailed": "更新に失敗"
 }

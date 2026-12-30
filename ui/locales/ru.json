@@ -48,5 +48,12 @@
   "copy": "Копировать",
   "clear": "Очистить",
   "recentNotes": "Недавние",
-  "done": "Готово"
+  "done": "Готово",
+  "checkUpdates": "Обновления",
+  "checkingUpdates": "Проверка…",
+  "upToDate": "Актуально",
+  "updateNow": "Обновить",
+  "downloading": "Загрузка…",
+  "installing": "Установка…",
+  "updateFailed": "Ошибка обновления"
 }

@@ -48,5 +48,12 @@
   "copy": "Sao chép",
   "clear": "Xóa",
   "recentNotes": "Gần đây",
-  "done": "Xong"
+  "done": "Xong",
+  "checkUpdates": "Cập nhật",
+  "checkingUpdates": "Đang kiểm tra…",
+  "upToDate": "Mới nhất",
+  "updateNow": "Cập nhật",
+  "downloading": "Đang tải…",
+  "installing": "Đang cài…",
+  "updateFailed": "Cập nhật thất bại"
 }

@@ -48,5 +48,12 @@
   "copy": "복사",
   "clear": "지우기",
   "recentNotes": "최근 기록",
-  "done": "완료"
+  "done": "완료",
+  "checkUpdates": "업데이트 확인",
+  "checkingUpdates": "확인 중…",
+  "upToDate": "최신 버전",
+  "updateNow": "업데이트",
+  "downloading": "다운로드 중…",
+  "installing": "설치 중…",
+  "updateFailed": "업데이트 실패"
 }

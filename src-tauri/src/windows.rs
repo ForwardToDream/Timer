@@ -5,6 +5,7 @@ use crate::notes::NotesSnapshot;
 use crate::state::{enqueue, AppState};
 use crate::theme;
 use crate::timer::{Phase, TimerEngine, TimerSnapshot};
+use crate::updater::UpdateSnapshot;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
@@ -245,6 +246,12 @@ pub fn emit_note_update(app: &AppHandle, snap: &NotesSnapshot) {
         if let Some(win) = app.get_webview_window("note") {
             let _ = win.emit("note:update", snap);
         }
+    }
+}
+
+pub fn emit_update_status(app: &AppHandle, snap: &UpdateSnapshot) {
+    if has_visible_windows(app) {
+        let _ = app.emit("update:status", snap);
     }
 }
 

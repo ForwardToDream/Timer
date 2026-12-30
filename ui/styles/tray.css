@@ -310,6 +310,16 @@ body.tray-page {
   transform: scale(0.97);
 }
 
+.tray-update-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--accent-soft);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 .tray-quit-btn {
   width: 30px;
   height: 30px;

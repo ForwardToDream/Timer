@@ -41,6 +41,7 @@ pub struct TimerSnapshot {
     pub break_waiting_on_hold: bool,
     pub has_note: bool,
     pub note_open: bool,
+    pub update_available: Option<String>,
     pub cycles_completed: u32,
 }
 
@@ -146,6 +147,7 @@ impl TimerEngine {
                 && self.remaining_secs == 0,
             has_note: false,
             note_open: false,
+            update_available: None,
             cycles_completed: self.cycles_completed,
         }
     }

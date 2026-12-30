@@ -90,6 +90,10 @@ SCENARIOS = [
   if (!document.getElementById('adaptiveLightSwitch').checked) return 'adaptiveLightSwitch should default to checked';
   document.getElementById('testChimeBtn').click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'play_chime')) return 'testChimeBtn did not invoke play_chime';
+  const updBtn = document.getElementById('updateBtn');
+  if (!updBtn || !updBtn.textContent.includes('v0.3.7')) return 'updateBtn missing version label';
+  updBtn.click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'check_for_updates')) return 'updateBtn did not invoke check_for_updates';
   // Interactive check: custom close button & break now button
   document.getElementById('closeWindowBtn').click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'close_settings')) return 'closeWindowBtn did not invoke close_settings';
@@ -167,7 +171,23 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
+            "update_available": "0.3.8",
             "cycles_completed": 5,
+        },
+        "update": {
+            "current_version": "0.3.7",
+            "stage": "available",
+            "latest_version": "0.3.8",
+            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.8",
+            "asset_name": "RestPulse_0.3.8_amd64.deb",
+            "asset_url": "https://example.invalid/RestPulse_0.3.8_amd64.deb",
+            "asset_size": 2900000,
+            "asset_sha256": None,
+            "downloaded_bytes": 0,
+            "total_bytes": 2900000,
+            "can_auto_install": True,
+            "requires_elevation": True,
+            "error": None,
         },
         "assert_js": """
 (() => {
@@ -175,6 +195,10 @@ SCENARIOS = [
   if (overflow > 0) return 'vertical overflow ' + overflow + 'px';
   if (document.documentElement.getAttribute('data-theme') !== 'dark') return 'expected dark theme';
   if (!document.getElementById('strictModeSwitch').checked) return 'strict switch should be checked';
+  const updBtn = document.getElementById('updateBtn');
+  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.8')) return 'expected available v0.3.8 badge';
+  updBtn.click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'install_update')) return 'available updateBtn did not invoke install_update';
   return 'OK';
 })()
 """,
@@ -438,6 +462,7 @@ SCENARIOS = [
             "is_preview": False,
             "has_note": True,
             "note_open": False,
+            "update_available": "0.3.8",
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#141a22', 'important');",
@@ -670,6 +695,7 @@ SCENARIOS = [
             "is_preview": False,
             "has_note": True,
             "note_open": False,
+            "update_available": "0.3.8",
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#ebe2d2', 'important');",
@@ -680,6 +706,7 @@ SCENARIOS = [
   const noteBtn = document.getElementById('trayNoteBtn');
   if (!noteBtn || noteBtn.disabled) return 'trayNoteBtn should be enabled during work';
   if (document.getElementById('trayNoteDot').classList.contains('hidden')) return 'trayNoteDot should be visible when has_note is true';
+  if (document.getElementById('trayUpdateDot').classList.contains('hidden')) return 'trayUpdateDot should be visible when update_available is set';
   const quitBtn = document.getElementById('trayQuitBtn');
   window.RestPulseTooltip.show(quitBtn);
   const tip = document.querySelector('.rp-tooltip');
@@ -721,6 +748,7 @@ SCENARIOS = [
             "is_preview": False,
             "has_note": True,
             "note_open": False,
+            "update_available": "0.3.8",
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#131920', 'important');",
@@ -752,13 +780,29 @@ def start_ui_server():
     return server, server.server_address[1]
 
 
-def build_mock_script(cfg: dict, state: dict, notes: dict | None = None) -> str:
+def build_mock_script(cfg: dict, state: dict, notes: dict | None = None, update: dict | None = None) -> str:
     notes_payload = notes or {"current": "", "updated_at_ms": 0, "has_content": False, "history": []}
+    update_payload = update or {
+        "current_version": "0.3.7",
+        "stage": "idle",
+        "latest_version": None,
+        "release_url": "https://github.com/Sightward/Timer/releases/latest",
+        "asset_name": None,
+        "asset_url": None,
+        "asset_size": 0,
+        "asset_sha256": None,
+        "downloaded_bytes": 0,
+        "total_bytes": 0,
+        "can_auto_install": True,
+        "requires_elevation": False,
+        "error": None,
+    }
     return f"""
 (() => {{
   const __cfg = {json.dumps(cfg)};
   const __state = {json.dumps(state)};
   const __notes = {json.dumps(notes_payload)};
+  const __update = {json.dumps(update_payload)};
   window.__TAURI_CALLS__ = [];
   let seed = 0.27;
   Math.random = () => {{
@@ -772,6 +816,10 @@ def build_mock_script(cfg: dict, state: dict, notes: dict | None = None) -> str:
         if (cmd === "get_config") return __cfg;
         if (cmd === "get_state") return __state;
         if (cmd === "get_notes") return __notes;
+        if (cmd === "get_update_status") return __update;
+        if (cmd === "check_for_updates") return {{ ...__update, stage: "up_to_date" }};
+        if (cmd === "install_update") return {{ ...__update, stage: "downloading" }};
+        if (cmd === "open_release_page") return null;
         if (cmd === "toggle_note") return __notes;
         if (cmd === "update_note") return {{ ...__notes, current: args?.text ?? __notes.current, has_content: Boolean((args?.text ?? __notes.current).trim()) }};
         if (cmd === "clear_note") return {{ ...__notes, current: "", has_content: false }};
@@ -797,7 +845,7 @@ def assert_non_blank(pixbuf, name: str) -> None:
 def capture_scenario(sc: dict, port: int) -> Path:
     ucm = WebKit2.UserContentManager()
     script = WebKit2.UserScript(
-        build_mock_script(sc["config"], sc["state"], sc.get("notes")),
+        build_mock_script(sc["config"], sc["state"], sc.get("notes"), sc.get("update")),
         WebKit2.UserContentInjectedFrames.TOP_FRAME,
         WebKit2.UserScriptInjectionTime.START,
         None,

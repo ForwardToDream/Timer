@@ -18,6 +18,7 @@
   const trayNoteBtn = document.getElementById("trayNoteBtn");
   const trayNoteDot = document.getElementById("trayNoteDot");
   const traySettingsBtn = document.getElementById("traySettingsBtn");
+  const trayUpdateDot = document.getElementById("trayUpdateDot");
   const trayQuitBtn = document.getElementById("trayQuitBtn");
 
   const dirty = Render.createDirtyCache();
@@ -103,6 +104,16 @@
     if (dirty.changed("noteOpen", noteOpen)) {
       trayNoteBtn.classList.toggle("active", noteOpen);
       trayNoteBtn.setAttribute("aria-pressed", noteOpen ? "true" : "false");
+    }
+
+    const updateVer = snap.update_available || "";
+    if (dirty.changed("updateVer", `${updateVer}|${activeLocale}`)) {
+      trayUpdateDot.classList.toggle("hidden", !updateVer);
+      if (updateVer) {
+        traySettingsBtn.dataset.tip = `${t("updateNow")} v${updateVer}`;
+      } else {
+        delete traySettingsBtn.dataset.tip;
+      }
     }
   }
 

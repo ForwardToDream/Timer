@@ -15,6 +15,7 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | | `theme.rs` | Pure theme & backing RGBA resolver (driven by Tauri native `win.theme()`) |
 | | `timer.rs` | Deterministic work/break/cooldown/10m micro-break state machine (`TimerEngine`) |
 | | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |
+| | `updater.rs` | Direct GitHub Releases checker, SHA-256 streaming downloader, and OS-native small-package installer |
 | | `upgrade.rs` | Executable replacement fingerprint & version-upgrade WebView cache marker |
 | **1 · State** | `state.rs` | Encapsulated `AppState`, config paths and FIFO action dispatch |
 | **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, compact orb, note, tray popover, and 196×50 pill windows |

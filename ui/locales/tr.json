@@ -48,5 +48,12 @@
   "copy": "Kopyala",
   "clear": "Temizle",
   "recentNotes": "Son",
-  "done": "Tamam"
+  "done": "Tamam",
+  "checkUpdates": "Güncelleme",
+  "checkingUpdates": "Kontrol…",
+  "upToDate": "Güncel",
+  "updateNow": "Güncelle",
+  "downloading": "İndiriliyor…",
+  "installing": "Yükleniyor…",
+  "updateFailed": "Güncelleme hatası"
 }

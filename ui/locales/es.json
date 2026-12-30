@@ -48,5 +48,12 @@
   "copy": "Copiar",
   "clear": "Borrar",
   "recentNotes": "Recientes",
-  "done": "Listo"
+  "done": "Listo",
+  "checkUpdates": "Buscar mejoras",
+  "checkingUpdates": "Buscando…",
+  "upToDate": "Actualizado",
+  "updateNow": "Actualizar",
+  "downloading": "Descargando…",
+  "installing": "Instalando…",
+  "updateFailed": "Error al actualizar"
 }

@@ -2,11 +2,14 @@ use crate::config::AppConfig;
 use crate::luminance::{AmbientSample, SampleRegion};
 use crate::notes::{load_notes, now_millis, save_notes_atomic, NoteStore, NotesSnapshot};
 use crate::timer::{SharedTimer, TimerEngine, TimerSnapshot};
+use crate::updater::{
+    detect_install_target, InstallTarget, UpdateSnapshot, UpdateStage, AUTO_CHECK_INTERVAL_SECS,
+};
 use crate::upgrade::ExeFingerprint;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot};
 
@@ -48,6 +51,11 @@ pub struct AppState {
     exe_fingerprint: Option<ExeFingerprint>,
     ambient_cache: Mutex<Option<AmbientCache>>,
     ambient_sampling: AtomicBool,
+    install_target: InstallTarget,
+    update_status: Mutex<UpdateSnapshot>,
+    update_etag: Mutex<Option<String>>,
+    update_busy: AtomicBool,
+    last_update_check_secs: AtomicU64,
     system_dark: AtomicBool,
     needs_cache_clear: AtomicBool,
     is_preview: AtomicBool,
@@ -60,9 +68,12 @@ impl AppState {
         config_path: PathBuf,
         exe_fingerprint: Option<ExeFingerprint>,
         needs_cache_clear: bool,
+        current_version: &str,
     ) -> Self {
         let notes_path = config_path.with_file_name("notes.json");
         let notes = load_notes(&notes_path);
+        let install_target = detect_install_target();
+        let initial_update = UpdateSnapshot::initial(current_version, &install_target);
         let (jobs, mut receiver) = mpsc::unbounded_channel::<Job>();
         tauri::async_runtime::spawn(async move {
             while let Some(job) = receiver.recv().await {
@@ -82,6 +93,11 @@ impl AppState {
             exe_fingerprint,
             ambient_cache: Mutex::new(None),
             ambient_sampling: AtomicBool::new(false),
+            install_target,
+            update_status: Mutex::new(initial_update),
+            update_etag: Mutex::new(None),
+            update_busy: AtomicBool::new(false),
+            last_update_check_secs: AtomicU64::new(0),
             system_dark: AtomicBool::new(false),
             needs_cache_clear: AtomicBool::new(needs_cache_clear),
             is_preview: AtomicBool::new(false),
@@ -124,10 +140,78 @@ impl AppState {
         let system_dark = self.system_dark();
         let has_note = self.has_note_content();
         let note_open = self.is_note_open();
+        let update_available = self.update_available_version();
         let mut snap = self.with_timer(|e| e.snapshot_with_context(preview, ambient, system_dark));
         snap.has_note = has_note;
         snap.note_open = note_open;
+        snap.update_available = update_available;
         snap
+    }
+
+    pub fn install_target(&self) -> InstallTarget {
+        self.install_target.clone()
+    }
+
+    pub fn update_snapshot(&self) -> UpdateSnapshot {
+        self.update_status
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn set_update_snapshot(&self, snap: UpdateSnapshot) {
+        *self.update_status.lock().unwrap_or_else(|p| p.into_inner()) = snap;
+    }
+
+    pub fn update_available_version(&self) -> Option<String> {
+        let guard = self.update_status.lock().unwrap_or_else(|p| p.into_inner());
+        match guard.stage {
+            UpdateStage::Available | UpdateStage::Downloading | UpdateStage::Installing => {
+                guard.latest_version.clone()
+            }
+            _ => None,
+        }
+    }
+
+    pub fn update_etag(&self) -> Option<String> {
+        self.update_etag
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn set_update_etag(&self, etag: Option<String>) {
+        *self.update_etag.lock().unwrap_or_else(|p| p.into_inner()) = etag;
+    }
+
+    pub fn try_begin_update_op(&self) -> bool {
+        self.update_busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub fn finish_update_op(&self) {
+        self.update_busy.store(false, Ordering::Release);
+    }
+
+    pub fn record_update_check_now(&self) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.last_update_check_secs.store(now, Ordering::Release);
+    }
+
+    pub fn should_auto_check_updates(&self) -> bool {
+        if !self.with_timer(|e| e.config.auto_check_updates) {
+            return false;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let last = self.last_update_check_secs.load(Ordering::Acquire);
+        last == 0 || now.saturating_sub(last) >= AUTO_CHECK_INTERVAL_SECS
     }
 
     pub fn notes_snapshot(&self) -> NotesSnapshot {

@@ -48,5 +48,12 @@
   "copy": "Kopiëren",
   "clear": "Wissen",
   "recentNotes": "Recent",
-  "done": "Klaar"
+  "done": "Klaar",
+  "checkUpdates": "Updates zoeken",
+  "checkingUpdates": "Controleren…",
+  "upToDate": "Up-to-date",
+  "updateNow": "Bijwerken",
+  "downloading": "Downloaden…",
+  "installing": "Installeren…",
+  "updateFailed": "Update mislukt"
 }

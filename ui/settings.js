@@ -39,11 +39,24 @@
   const localeLabel = document.getElementById("localeLabel");
   const localeMenu = document.getElementById("localeMenu");
   const autostartSwitch = document.getElementById("autostartSwitch");
+  const updateBtn = document.getElementById("updateBtn");
+  const updateIcon = document.getElementById("updateIcon");
+  const updateLabel = document.getElementById("updateLabel");
+  const updateProgressFill = document.getElementById("updateProgressFill");
   const saveToastEl = document.getElementById("saveToast");
   const previewBtn = document.getElementById("previewBtn");
 
+  const UPDATE_ICONS = {
+    refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+    arrowUp: '<path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/>',
+    download: '<path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    alert: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+  };
+
   let currentConfig = null;
   let latestSnapshot = null;
+  let latestUpdate = null;
   let activeLocale = "en";
   let saveTimer = null;
   let toastTimer = null;
@@ -84,6 +97,75 @@
     I18n.applyDOM(activeLocale);
     syncLocalePicker(configuredLocale || "auto");
     if (latestSnapshot) renderSnapshot(latestSnapshot);
+    if (latestUpdate) renderUpdate(latestUpdate);
+  }
+
+  function renderUpdate(upd) {
+    if (!upd || !updateBtn) return;
+    latestUpdate = upd;
+    const t = (k) => I18n.t(activeLocale, k);
+    const cur = upd.current_version || "0.3.7";
+    const stage = upd.stage || "idle";
+
+    updateBtn.classList.remove("available", "busy", "up-to-date", "error");
+    updateIcon.classList.remove("spin");
+    updateBtn.disabled = false;
+    updateProgressFill.style.width = "0%";
+
+    if (stage === "checking") {
+      updateBtn.classList.add("busy");
+      updateBtn.disabled = true;
+      updateIcon.innerHTML = UPDATE_ICONS.refresh;
+      updateIcon.classList.add("spin");
+      updateLabel.textContent = `v${cur}`;
+      updateBtn.dataset.tip = t("checkingUpdates");
+      updateBtn.setAttribute("aria-label", t("checkingUpdates"));
+    } else if (stage === "available" && upd.latest_version) {
+      updateBtn.classList.add("available");
+      updateIcon.innerHTML = UPDATE_ICONS.arrowUp;
+      updateLabel.textContent = `v${upd.latest_version}`;
+      const tip = `${t("updateNow")} v${upd.latest_version}`;
+      updateBtn.dataset.tip = tip;
+      updateBtn.setAttribute("aria-label", tip);
+    } else if (stage === "downloading") {
+      updateBtn.classList.add("busy", "available");
+      updateBtn.disabled = true;
+      updateIcon.innerHTML = UPDATE_ICONS.download;
+      const pct =
+        upd.total_bytes > 0
+          ? Math.min(100, Math.round((upd.downloaded_bytes / upd.total_bytes) * 100))
+          : 0;
+      updateProgressFill.style.width = `${pct}%`;
+      updateLabel.textContent = pct > 0 ? `${pct}%` : t("downloading");
+      updateBtn.dataset.tip = t("downloading");
+      updateBtn.setAttribute("aria-label", t("downloading"));
+    } else if (stage === "installing") {
+      updateBtn.classList.add("busy", "available");
+      updateBtn.disabled = true;
+      updateIcon.innerHTML = UPDATE_ICONS.refresh;
+      updateIcon.classList.add("spin");
+      updateLabel.textContent = t("installing");
+      updateBtn.dataset.tip = t("installing");
+      updateBtn.setAttribute("aria-label", t("installing"));
+    } else if (stage === "up_to_date") {
+      updateBtn.classList.add("up-to-date");
+      updateIcon.innerHTML = UPDATE_ICONS.check;
+      updateLabel.textContent = `v${cur}`;
+      updateBtn.dataset.tip = t("upToDate");
+      updateBtn.setAttribute("aria-label", t("upToDate"));
+    } else if (stage === "error") {
+      updateBtn.classList.add("error");
+      updateIcon.innerHTML = UPDATE_ICONS.alert;
+      updateLabel.textContent = `v${cur}`;
+      const tip = upd.error ? `${t("updateFailed")}: ${upd.error}` : t("updateFailed");
+      updateBtn.dataset.tip = tip;
+      updateBtn.setAttribute("aria-label", tip);
+    } else {
+      updateIcon.innerHTML = UPDATE_ICONS.refresh;
+      updateLabel.textContent = `v${cur}`;
+      updateBtn.dataset.tip = t("checkUpdates");
+      updateBtn.setAttribute("aria-label", t("checkUpdates"));
+    }
   }
 
   function showSavedToast() {
@@ -422,6 +504,26 @@
     scheduleSave(true);
   });
 
+  if (updateBtn) {
+    updateBtn.addEventListener("click", async () => {
+      if (updateBtn.disabled) return;
+      try {
+        if (latestUpdate?.stage === "available") {
+          if (latestUpdate.can_auto_install) {
+            await invoke("install_update");
+          } else {
+            await invoke("open_release_page");
+          }
+        } else {
+          const next = await invoke("check_for_updates");
+          renderUpdate(next);
+        }
+      } catch (err) {
+        console.error("update action failed:", err);
+      }
+    });
+  }
+
   previewBtn.addEventListener("click", async () => {
     try {
       await invoke("preview_break");
@@ -459,11 +561,22 @@
       }
     });
 
+    await listen("update:status", (event) => {
+      if (event && event.payload) {
+        renderUpdate(event.payload);
+      }
+    });
+
     try {
-      const [cfg, snap] = await Promise.all([invoke("get_config"), invoke("get_state")]);
+      const [cfg, snap, upd] = await Promise.all([
+        invoke("get_config"),
+        invoke("get_state"),
+        invoke("get_update_status"),
+      ]);
       await I18n.load(cfg.locale || snap.locale || "auto");
       await renderConfig(cfg);
       renderSnapshot(snap);
+      renderUpdate(upd);
     } catch (err) {
       console.error("failed to load settings:", err);
     }
