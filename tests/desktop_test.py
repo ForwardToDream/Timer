@@ -119,10 +119,20 @@ def exercise():
     wait(lambda: seconds("Work"), "initial work countdown")
     click("Settings")
     wait(lambda: windows().get("420x768"), "settings")
+    t0 = time.perf_counter()
     click("Note •")
-    wait(lambda: windows().get(note), "tray note open")
+    wait(lambda: windows().get(note), "tray note cold open")
+    note_cold_ms = (time.perf_counter() - t0) * 1000.0
     click("Note •")
     wait(lambda: note not in windows(), "tray note toggle close")
+    t1 = time.perf_counter()
+    click("Note •")
+    wait(lambda: windows().get(note), "tray note warm open")
+    note_warm_ms = (time.perf_counter() - t1) * 1000.0
+    click("Note •")
+    wait(lambda: note not in windows(), "tray note warm close")
+    print(f"TIMING note cold={note_cold_ms:.0f}ms warm={note_warm_ms:.0f}ms", flush=True)
+    assert note_warm_ms < 400, f"warm note open too slow: {note_warm_ms:.0f}ms"
     for _ in range(3):
         before = seconds("Work")
         wait(lambda: seconds("Work") < before, "timer tick")
@@ -172,9 +182,20 @@ def exercise():
     click("Resume")
     wait(lambda: seconds("Work") and seconds("Work") < paused, "timer after rapid actions")
 
-    # Exercise the same WebView and IPC path used by the Windows tray.
+    # Exercise the same WebView and IPC path used by the Windows tray (pre-warmed + warm).
+    t2 = time.perf_counter()
     click(next(label for label in layout() if label.startswith("Work ")))
-    wait(lambda: windows().get(popup), "tray popover")
+    wait(lambda: windows().get(popup), "tray popover first open")
+    tray_first_ms = (time.perf_counter() - t2) * 1000.0
+    click(next(label for label in layout() if label.startswith("Work ")))
+    wait(lambda: popup not in windows(), "tray popover toggle close")
+    time.sleep(0.25)
+    t3 = time.perf_counter()
+    click(next(label for label in layout() if label.startswith("Work ")))
+    wait(lambda: windows().get(popup), "tray popover warm open")
+    tray_warm_ms = (time.perf_counter() - t3) * 1000.0
+    print(f"TIMING tray prewarmed={tray_first_ms:.0f}ms warm={tray_warm_ms:.0f}ms", flush=True)
+    assert tray_warm_ms < 400, f"warm tray open too slow: {tray_warm_ms:.0f}ms"
     time.sleep(0.6)
     click_window(popup, 164, 88)
     wait(lambda: windows().get(overlay) and popup not in windows(), "popover break")

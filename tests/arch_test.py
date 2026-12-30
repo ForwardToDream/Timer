@@ -195,7 +195,7 @@ def test_window_compositor_safety() -> None:
                 "windows.rs::open_ambient_orb must stay a compact window (never .maximized(true), "
                 "which blocks desktop clicks when Wayland ignores cursor passthrough)"
             )
-        if name in {"open_ambient_orb", "open_note_window", "toggle_tray_menu"}:
+        if name in {"open_ambient_orb", "open_note_window", "toggle_tray_menu", "build_tray_menu_window"}:
             assert ".resizable(false)" not in code, (
                 f"windows.rs::{name} must not set .resizable(false) (causes GTK3/WebKitGTK minimum-size inflation)"
             )

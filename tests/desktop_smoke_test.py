@@ -1,21 +1,20 @@
-"""Headless-safe native desktop smoke test for Windows and macOS CI runners.
+"""Cross-platform native desktop smoke & latency test for Windows, macOS, and Linux.
 
-Verifies the real compiled RestPulse binary on hosted desktop runners without
-requiring Accessibility permissions or fixed tray coordinates:
-1. Launches `--autostart` in an isolated config sandbox and confirms it stays
-   alive without opening a Settings window.
-2. Launches a second instance to exercise `tauri-plugin-single-instance` and
-   confirms the second process exits cleanly while waking the primary instance.
-3. Confirms the native Settings window (~420x768) becomes visible on screen via
-   Win32 (`EnumWindows`) or macOS CoreGraphics (`CGWindowListCopyWindowInfo`).
-4. Saves window diagnostics and a desktop screenshot under
-   `tests/artifacts/desktop/` on failure.
+Verifies the real compiled RestPulse binary without fragile screen coordinates:
+1. Launches `--autostart` in an isolated config sandbox with `RESTPULSE_TEST_IPC=1`,
+   waits for idle `tray-menu` pre-warming, and confirms zero visible windows.
+2. Measures pre-warmed first open and warm reuse open latency for `tray-menu` (~224x284).
+3. Measures cold first open and warm `hide()`-reused open latency for `note` (~304x212).
+4. Launches a standard second instance to verify `tauri-plugin-single-instance`
+   opens the native Settings window (~420x768) cleanly.
+5. Shuts down cleanly via `--test-quit` and saves diagnostics on failure.
 """
 
 import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -98,24 +97,86 @@ def visible_windows(pid: int) -> list[dict]:
         except json.JSONDecodeError:
             return []
 
+    if sys.platform.startswith("linux"):
+        proc = subprocess.run(
+            ["xwininfo", "-root", "-tree"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return []
+        result = []
+        for wid, w_s, h_s, x_s, y_s in re.findall(
+            r'(0x\w+)\s+"RestPulse".*?(\d+)x(\d+)\+(-?\d+)\+(-?\d+)', proc.stdout
+        ):
+            info = subprocess.run(
+                ["xwininfo", "-id", wid],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+            if "Map State: IsViewable" in info.stdout:
+                result.append({
+                    "x": int(x_s),
+                    "y": int(y_s),
+                    "w": int(w_s),
+                    "h": int(h_s),
+                    "title": "RestPulse",
+                })
+        return result
+
     raise RuntimeError(f"Unsupported platform for desktop_smoke_test: {sys.platform}")
 
 
+def is_tray_window(win: dict) -> bool:
+    w, h = win["w"], win["h"]
+    ratio = w / max(1, h)
+    return 180 <= w <= 680 and 230 <= h <= 860 and 0.65 <= ratio <= 0.95
+
+
+def is_note_window(win: dict) -> bool:
+    w, h = win["w"], win["h"]
+    ratio = w / max(1, h)
+    return 250 <= w <= 920 and 170 <= h <= 640 and 1.25 <= ratio <= 1.65
+
+
 def is_settings_window(win: dict) -> bool:
-    # Settings window is 420x768 logical pixels; allow frame/DPI tolerance.
-    return 360 <= win["w"] <= 640 and 620 <= win["h"] <= 1150
+    w, h = win["w"], win["h"]
+    ratio = w / max(1, h)
+    return 360 <= w <= 1150 and 520 <= h <= 1950 and 0.45 <= ratio <= 0.85
 
 
-def wait_for(predicate, label: str, app: subprocess.Popen, timeout: float = 20.0):
+def poll_interval() -> float:
+    return 0.025 if sys.platform in ("win32", "linux") else 0.08
+
+
+def wait_for(predicate, label: str, app: subprocess.Popen, timeout: float = 15.0):
     deadline = time.monotonic() + timeout
+    step = poll_interval()
     while time.monotonic() < deadline:
         if app.poll() is not None:
             raise AssertionError(f"Primary app exited early during {label}: code={app.returncode}")
         value = predicate()
         if value:
             return value
-        time.sleep(0.25)
+        time.sleep(step)
     raise AssertionError(f"Timed out waiting for {label}")
+
+
+def linux_rss_mb(pid: int) -> float | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith("VmRSS:"):
+                kb = int(line.split()[1])
+                return kb / 1024.0
+    except OSError:
+        return None
+    return None
 
 
 def save_failure_evidence(pid: int) -> None:
@@ -143,10 +204,11 @@ def save_failure_evidence(pid: int) -> None:
 
 def prepare_sandbox(root: Path) -> dict[str, str]:
     env = dict(os.environ)
+    env["RESTPULSE_TEST_IPC"] = "1"
     cfg = {
         "autostart": False,
         "locale": "en",
-        "work_minutes": 1,
+        "work_minutes": 10,
         "break_minutes": 1,
         "pre_break_notify_enabled": False,
         "chime_enabled": False,
@@ -166,6 +228,15 @@ def prepare_sandbox(root: Path) -> dict[str, str]:
         cfg_dir.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
         env["HOME"] = str(home)
+    else:
+        cfg_dir = root / "config" / "com.restpulse.app"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        for key in ("CONFIG", "CACHE", "DATA"):
+            path = root / key.lower()
+            path.mkdir(mode=0o700, exist_ok=True)
+            env[f"XDG_{key}_HOME"] = str(path)
+        env.setdefault("GDK_BACKEND", "x11")
     return env
 
 
@@ -174,43 +245,104 @@ def default_binary() -> Path:
     return (ROOT / "src-tauri" / "target" / "debug" / name).resolve()
 
 
+def send_cmd(binary: Path, env: dict[str, str], *args: str) -> None:
+    proc = subprocess.run([str(binary), *args], env=env, timeout=15, check=False)
+    assert proc.returncode == 0, f"IPC command {args} exited with {proc.returncode}"
+
+
+def measure_toggle(
+    binary: Path,
+    env: dict[str, str],
+    app: subprocess.Popen,
+    flag: str,
+    matcher,
+    label: str,
+) -> float:
+    t0 = time.perf_counter()
+    send_cmd(binary, env, flag)
+    wait_for(
+        lambda: next((w for w in visible_windows(app.pid) if matcher(w)), None),
+        f"{label} visible",
+        app,
+        timeout=15.0,
+    )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    if any(matcher(w) for w in visible_windows(app.pid)):
+        send_cmd(binary, env, flag)
+    wait_for(
+        lambda: not any(matcher(w) for w in visible_windows(app.pid)),
+        f"{label} hidden",
+        app,
+        timeout=10.0,
+    )
+    time.sleep(0.25)
+    return elapsed_ms
+
+
 def main() -> int:
-    if sys.platform not in ("win32", "darwin"):
-        print("SKIP desktop_smoke_test.py is for Windows and macOS (Linux uses desktop_test.py)")
+    real_desktop = "--real-desktop" in sys.argv
+    pos_args = [a for a in sys.argv[1:] if not a.startswith("-")]
+
+    if sys.platform.startswith("linux") and not real_desktop:
+        print("SKIP desktop_smoke_test.py on Linux without --real-desktop (Linux CI uses desktop_test.py)")
         return 0
+    if sys.platform not in ("win32", "darwin") and not sys.platform.startswith("linux"):
+        print(f"SKIP desktop_smoke_test.py unsupported platform: {sys.platform}")
+        return 0
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+        raise RuntimeError("--real-desktop requires an active X11/XWayland DISPLAY")
 
     if sys.platform == "win32":
         ctypes.windll.user32.SetProcessDPIAware()
 
-    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else default_binary()
+    binary = Path(pos_args[0]).resolve() if pos_args else default_binary()
     assert binary.exists(), f"Built binary not found: {binary}"
 
     with tempfile.TemporaryDirectory(prefix="restpulse-ci-") as tmp:
         env = prepare_sandbox(Path(tmp))
         app = subprocess.Popen([str(binary), "--autostart"], env=env)
         try:
-            # 1. Verify silent autostart stays healthy without popping up Settings.
-            time.sleep(2.5)
+            # 1. Wait for idle pre-warming (1.2s) and confirm zero visible windows.
+            time.sleep(2.2)
             assert app.poll() is None, f"App exited during autostart: code={app.returncode}"
-            initial_settings = [w for w in visible_windows(app.pid) if is_settings_window(w)]
-            assert not initial_settings, f"Unexpected Settings window in --autostart: {initial_settings}"
+            initial_visible = [
+                w for w in visible_windows(app.pid)
+                if is_tray_window(w) or is_note_window(w) or is_settings_window(w)
+            ]
+            assert not initial_visible, f"Unexpected visible window in --autostart: {initial_visible}"
 
-            # 2. Launch second instance to verify single-instance handoff opens Settings.
-            second = subprocess.run([str(binary)], env=env, timeout=15, check=False)
-            assert second.returncode == 0, f"Second instance exited with {second.returncode}"
+            # 2. Measure pre-warmed first open + warm open for tray-menu.
+            tray_first_ms = measure_toggle(binary, env, app, "--test-toggle-tray", is_tray_window, "tray first")
+            tray_warm_ms = measure_toggle(binary, env, app, "--test-toggle-tray", is_tray_window, "tray warm")
 
-            # 3. Verify native Settings window appears on screen.
+            # 3. Measure cold first open + hide()-reused warm open for note.
+            note_cold_ms = measure_toggle(binary, env, app, "--test-toggle-note", is_note_window, "note cold")
+            note_warm_ms = measure_toggle(binary, env, app, "--test-toggle-note", is_note_window, "note warm")
+
+            # 4. Launch standard second instance to verify single-instance opens Settings.
+            t_set = time.perf_counter()
+            send_cmd(binary, env)
             settings_win = wait_for(
                 lambda: next((w for w in visible_windows(app.pid) if is_settings_window(w)), None),
                 "native Settings window",
                 app,
                 timeout=20.0,
             )
+            settings_ms = (time.perf_counter() - t_set) * 1000.0
 
-            # 4. Keep running briefly to ensure WebView initialization stays stable.
-            time.sleep(1.5)
-            assert app.poll() is None, f"App crashed after opening Settings: code={app.returncode}"
-            print(f"OK  Native {sys.platform} desktop smoke test (Settings window: {settings_win})")
+            rss = linux_rss_mb(app.pid)
+            rss_note = f", RSS={rss:.1f}MB" if rss is not None else ""
+            print(
+                f"OK  Native {sys.platform} desktop smoke & latency "
+                f"(tray prewarmed={tray_first_ms:.0f}ms warm={tray_warm_ms:.0f}ms, "
+                f"note cold={note_cold_ms:.0f}ms warm={note_warm_ms:.0f}ms, "
+                f"settings={settings_ms:.0f}ms{rss_note}; win={settings_win})"
+            )
+
+            # 5. Clean shutdown via single-instance quit hook.
+            send_cmd(binary, env, "--test-quit")
+            code = app.wait(timeout=8)
+            assert code == 0, f"App exited with non-zero code on quit: {code}"
         except Exception:
             save_failure_evidence(app.pid)
             raise

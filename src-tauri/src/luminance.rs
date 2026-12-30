@@ -79,12 +79,6 @@ pub fn summarize_luminance(samples: &[(u8, u8, u8)]) -> Option<f32> {
     summarize_ambient(samples).map(|s| s.luminance)
 }
 
-/// Sample the current screen's ambient luminance and tint when `enabled` is true.
-/// Returns `None` silently if disabled, unsupported, or lacking silent OS access.
-pub fn sample_ambient(enabled: bool) -> Option<AmbientSample> {
-    sample_ambient_region(enabled, SampleRegion::FullScreen)
-}
-
 /// Sample ambient luminance and mean RGB tint for a specific display region.
 pub fn sample_ambient_region(enabled: bool, region: SampleRegion) -> Option<AmbientSample> {
     if !enabled {
@@ -245,7 +239,7 @@ fn sample_windows_gdi(region: SampleRegion) -> Option<AmbientSample> {
     const DESKTOPVERTRES: i32 = 117;
     const DESKTOPHORZRES: i32 = 118;
     const SRCCOPY: u32 = 0x00CC_0020;
-    const HALFTONE: i32 = 4;
+    const COLORONCOLOR: i32 = 3;
     const DIB_RGB_COLORS: u32 = 0;
 
     #[repr(C)]
@@ -350,7 +344,7 @@ fn sample_windows_gdi(region: SampleRegion) -> Option<AmbientSample> {
         let reg_h = (((src_h as f32) * (y1f - y0f)).ceil() as i32).max(1);
 
         let prev = SelectObject(mem_dc, bmp);
-        SetStretchBltMode(mem_dc, HALFTONE);
+        SetStretchBltMode(mem_dc, COLORONCOLOR);
         let ok = StretchBlt(
             mem_dc, 0, 0, DST_W, DST_H, screen_dc, src_x, src_y, reg_w, reg_h, SRCCOPY,
         );

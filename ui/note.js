@@ -220,6 +220,14 @@
     flushSave(false);
   });
 
+  window.addEventListener("focus", () => {
+    if (document.activeElement !== noteInput) {
+      noteInput.focus();
+      const len = noteInput.value.length;
+      noteInput.setSelectionRange(len, len);
+    }
+  });
+
   window.addEventListener("blur", () => {
     flushSave(false);
   });

@@ -1,13 +1,20 @@
 use crate::config::AppConfig;
-use crate::luminance::AmbientSample;
+use crate::luminance::{AmbientSample, SampleRegion};
 use crate::notes::{load_notes, now_millis, save_notes_atomic, NoteStore, NotesSnapshot};
 use crate::timer::{SharedTimer, TimerEngine, TimerSnapshot};
 use crate::upgrade::ExeFingerprint;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot};
+
+struct AmbientCache {
+    sample: Option<AmbientSample>,
+    region: SampleRegion,
+    updated_at: Instant,
+}
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -37,8 +44,10 @@ pub struct AppState {
     notes_path: PathBuf,
     notes: Mutex<NoteStore>,
     note_open: AtomicBool,
+    tray_menu_open: AtomicBool,
     exe_fingerprint: Option<ExeFingerprint>,
-    ambient_sample: Mutex<Option<AmbientSample>>,
+    ambient_cache: Mutex<Option<AmbientCache>>,
+    ambient_sampling: AtomicBool,
     system_dark: AtomicBool,
     needs_cache_clear: AtomicBool,
     is_preview: AtomicBool,
@@ -69,8 +78,10 @@ impl AppState {
             notes_path,
             notes: Mutex::new(notes),
             note_open: AtomicBool::new(false),
+            tray_menu_open: AtomicBool::new(false),
             exe_fingerprint,
-            ambient_sample: Mutex::new(None),
+            ambient_cache: Mutex::new(None),
+            ambient_sampling: AtomicBool::new(false),
             system_dark: AtomicBool::new(false),
             needs_cache_clear: AtomicBool::new(needs_cache_clear),
             is_preview: AtomicBool::new(false),
@@ -137,6 +148,14 @@ impl AppState {
         self.note_open.store(v, Ordering::SeqCst);
     }
 
+    pub fn is_tray_menu_open(&self) -> bool {
+        self.tray_menu_open.load(Ordering::SeqCst)
+    }
+
+    pub fn set_tray_menu_open(&self, v: bool) {
+        self.tray_menu_open.store(v, Ordering::SeqCst);
+    }
+
     pub fn update_note(&self, text: &str) -> Result<(NotesSnapshot, bool), String> {
         let (to_save, snap, has_changed) = {
             let mut store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
@@ -189,17 +208,55 @@ impl AppState {
     }
 
     pub fn ambient_sample(&self) -> Option<AmbientSample> {
-        *self
-            .ambient_sample
+        self.ambient_cache
             .lock()
             .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .and_then(|c| c.sample)
     }
 
     pub fn set_ambient_sample(&self, v: Option<AmbientSample>) {
-        *self
-            .ambient_sample
+        let mut guard = self
+            .ambient_cache
             .lock()
-            .unwrap_or_else(|p| p.into_inner()) = v;
+            .unwrap_or_else(|p| p.into_inner());
+        *guard = v.map(|sample| AmbientCache {
+            sample: Some(sample),
+            region: SampleRegion::FullScreen,
+            updated_at: Instant::now(),
+        });
+    }
+
+    pub fn set_ambient_sample_for(&self, region: SampleRegion, v: Option<AmbientSample>) {
+        let mut guard = self
+            .ambient_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        *guard = Some(AmbientCache {
+            sample: v,
+            region,
+            updated_at: Instant::now(),
+        });
+    }
+
+    pub fn ambient_sample_is_fresh(&self, region: SampleRegion, max_age: Duration) -> bool {
+        let guard = self
+            .ambient_cache
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        guard
+            .as_ref()
+            .is_some_and(|c| c.region == region && c.updated_at.elapsed() < max_age)
+    }
+
+    pub fn try_begin_ambient_sample(&self) -> bool {
+        self.ambient_sampling
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    pub fn finish_ambient_sample(&self) {
+        self.ambient_sampling.store(false, Ordering::Release);
     }
 
     pub fn is_preview(&self) -> bool {

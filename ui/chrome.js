@@ -232,6 +232,7 @@
     const el = ensureTipEl();
     if (!el) return;
 
+    el.classList.remove("visible");
     el.textContent = text;
     const r = target.getBoundingClientRect();
     const tw = el.offsetWidth || 64;
@@ -247,8 +248,9 @@
       y = Math.min(window.innerHeight - th - pad, r.bottom + gap);
     }
 
-    el.style.setProperty("--tip-x", `${Math.round(x)}px`);
-    el.style.setProperty("--tip-y", `${Math.round(y)}px`);
+    el.style.left = `${Math.round(x)}px`;
+    el.style.top = `${Math.round(y)}px`;
+    void el.offsetWidth;
     el.classList.add("visible");
   }
 

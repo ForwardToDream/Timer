@@ -11,7 +11,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{
-    window::Color, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Theme, WebviewUrl,
+    window::Color, AppHandle, Emitter, LogicalPosition, Manager, Theme, WebviewUrl,
     WebviewWindowBuilder, WindowEvent,
 };
 
@@ -48,34 +48,51 @@ fn is_native_wayland() -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn apply_overlay_hints_now(win: &tauri::WebviewWindow, kind: OverlayKind, accept_focus: bool) {
+    use gtk::gdk::WindowTypeHint;
+    use gtk::prelude::GtkWindowExt;
+
+    if let Ok(gtk_win) = win.gtk_window() {
+        gtk_win.set_skip_taskbar_hint(true);
+        gtk_win.set_skip_pager_hint(true);
+        gtk_win.set_keep_above(true);
+        gtk_win.stick();
+        gtk_win.set_accept_focus(accept_focus);
+        match kind {
+            OverlayKind::Notification => gtk_win.set_type_hint(WindowTypeHint::Notification),
+            OverlayKind::Utility => gtk_win.set_type_hint(WindowTypeHint::Utility),
+            OverlayKind::FullscreenBreak => {}
+        }
+    }
+}
+
 /// Apply native Linux X11/GTK3 EWMH hints BEFORE the window is mapped so
 /// floating popups stay off the Dock/taskbar and Alt-Tab, float strictly above
 /// normal windows across all workspaces, and never steal keyboard focus unless requested.
 fn apply_overlay_hints(win: &tauri::WebviewWindow, kind: OverlayKind, accept_focus: bool) {
     #[cfg(target_os = "linux")]
     {
-        use gtk::gdk::WindowTypeHint;
-        use gtk::prelude::GtkWindowExt;
-
         let window = win.clone();
         let _ = win.run_on_main_thread(move || {
-            if let Ok(gtk_win) = window.gtk_window() {
-                gtk_win.set_skip_taskbar_hint(true);
-                gtk_win.set_skip_pager_hint(true);
-                gtk_win.set_keep_above(true);
-                gtk_win.stick();
-                gtk_win.set_accept_focus(accept_focus);
-                match kind {
-                    OverlayKind::Notification => gtk_win.set_type_hint(WindowTypeHint::Notification),
-                    OverlayKind::Utility => gtk_win.set_type_hint(WindowTypeHint::Utility),
-                    OverlayKind::FullscreenBreak => {}
-                }
-            }
+            apply_overlay_hints_now(&window, kind, accept_focus);
         });
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (win, kind, accept_focus);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_partial_input_region_now(win: &tauri::WebviewWindow, rect: (i32, i32, i32, i32)) {
+    use gtk::cairo::{RectangleInt, Region};
+    use gtk::prelude::WidgetExt;
+
+    if let Ok(gtk_win) = win.gtk_window() {
+        let (x, y, w, h) = rect;
+        let region = Region::create_rectangle(&RectangleInt::new(x, y, w, h));
+        gtk_win.input_shape_combine_region(Some(&region));
     }
 }
 
@@ -85,16 +102,9 @@ fn apply_overlay_hints(win: &tauri::WebviewWindow, kind: OverlayKind, accept_foc
 fn apply_partial_input_region(win: &tauri::WebviewWindow, rect: (i32, i32, i32, i32)) {
     #[cfg(target_os = "linux")]
     {
-        use gtk::cairo::{RectangleInt, Region};
-        use gtk::prelude::WidgetExt;
-
         let window = win.clone();
         let _ = win.run_on_main_thread(move || {
-            if let Ok(gtk_win) = window.gtk_window() {
-                let (x, y, w, h) = rect;
-                let region = Region::create_rectangle(&RectangleInt::new(x, y, w, h));
-                gtk_win.input_shape_combine_region(Some(&region));
-            }
+            apply_partial_input_region_now(&window, rect);
         });
     }
     #[cfg(not(target_os = "linux"))]
@@ -103,29 +113,46 @@ fn apply_partial_input_region(win: &tauri::WebviewWindow, rect: (i32, i32, i32, 
     }
 }
 
-/// Show an overlay window after pre-map hints are applied, then re-assert
-/// exact position, always-on-top, and cursor passthrough / partial input region once mapped.
+/// Position, reveal, and pin an overlay window in a single main-thread hop:
+/// EWMH hints (Linux) -> position before show -> show -> always-on-top -> focus.
 fn show_and_pin_overlay(
     win: &tauri::WebviewWindow,
+    kind: OverlayKind,
     pos: Option<(f64, f64)>,
     ignore_cursor: bool,
     partial_input_rect: Option<(i32, i32, i32, i32)>,
     focus: bool,
 ) {
-    let _ = win.show();
-    if let Some((x, y)) = pos {
-        let _ = win.set_position(LogicalPosition::new(x, y));
-    }
-    let _ = win.set_always_on_top(true);
-    if let Some(rect) = partial_input_rect {
-        let _ = win.set_ignore_cursor_events(false);
-        apply_partial_input_region(win, rect);
-    } else {
-        let _ = win.set_ignore_cursor_events(ignore_cursor);
-    }
-    if focus {
-        let _ = win.set_focus();
-    }
+    let window = win.clone();
+    let _ = win.run_on_main_thread(move || {
+        #[cfg(target_os = "linux")]
+        apply_overlay_hints_now(&window, kind, focus);
+        #[cfg(not(target_os = "linux"))]
+        let _ = kind;
+
+        if let Some((x, y)) = pos {
+            let _ = window.set_position(LogicalPosition::new(x, y));
+        }
+        let _ = window.show();
+        #[cfg(target_os = "linux")]
+        if let Some((x, y)) = pos {
+            let _ = window.set_position(LogicalPosition::new(x, y));
+        }
+        let _ = window.set_always_on_top(true);
+        if let Some(rect) = partial_input_rect {
+            let _ = window.set_ignore_cursor_events(false);
+            #[cfg(target_os = "linux")]
+            apply_partial_input_region_now(&window, rect);
+            #[cfg(not(target_os = "linux"))]
+            let _ = rect;
+        } else if ignore_cursor {
+            let _ = window.set_ignore_cursor_events(true);
+        }
+        if focus {
+            let _ = window.set_focus();
+        }
+    });
+
     if ignore_cursor || partial_input_rect.is_some() {
         // Re-apply once GTK/X11 finishes mapping the child WebView surface.
         let win_retry = win.clone();
@@ -138,6 +165,34 @@ fn show_and_pin_overlay(
             }
         });
     }
+}
+
+/// Refresh ambient screen luminance/tint asynchronously on a background thread
+/// with a short TTL cache so window opens never block on OS screen capture.
+fn refresh_ambient_async(app: &AppHandle, region: SampleRegion) {
+    let state = app.state::<AppState>();
+    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
+    if !adaptive_enabled {
+        state.set_ambient_sample(None);
+        return;
+    }
+    if state.ambient_sample_is_fresh(region, Duration::from_secs(3)) {
+        return;
+    }
+    if !state.try_begin_ambient_sample() {
+        return;
+    }
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let sampled = luminance::sample_ambient_region(true, region);
+        let st = app_handle.state::<AppState>();
+        let prev = st.ambient_sample();
+        st.set_ambient_sample_for(region, sampled);
+        st.finish_ambient_sample();
+        if sampled != prev {
+            emit_tick_if_windows_open(&app_handle, &st.snapshot());
+        }
+    });
 }
 
 /// Sync cached OS dark-mode state from Tauri's native window theme API (zero subprocesses)
@@ -170,20 +225,26 @@ fn primary_display(app: &AppHandle) -> Option<DisplayMetrics> {
 }
 
 pub fn has_visible_windows(app: &AppHandle) -> bool {
-    app.webview_windows().iter().any(|(label, win)| {
-        label != "tray-menu" || win.is_visible().unwrap_or(true)
-    })
+    let state = app.state::<AppState>();
+    if state.is_tray_menu_open() || state.is_note_open() {
+        return true;
+    }
+    app.webview_windows()
+        .keys()
+        .any(|label| label != "tray-menu" && label != "note")
 }
 
 pub fn emit_tick_if_windows_open(app: &AppHandle, snap: &TimerSnapshot) {
-    if !app.webview_windows().is_empty() {
+    if has_visible_windows(app) {
         let _ = app.emit("timer:tick", snap);
     }
 }
 
 pub fn emit_note_update(app: &AppHandle, snap: &NotesSnapshot) {
-    if app.get_webview_window("note").is_some() {
-        let _ = app.emit("note:update", snap);
+    if app.state::<AppState>().is_note_open() {
+        if let Some(win) = app.get_webview_window("note") {
+            let _ = win.emit("note:update", snap);
+        }
     }
 }
 
@@ -196,9 +257,9 @@ pub fn open_settings_window(app: &AppHandle) -> Result<(), String> {
     }
 
     let state = app.state::<AppState>();
-    let (adaptive_enabled, theme_mode) = state.with_timer(|e| (e.config.adaptive_luminance, e.config.theme));
-    let sample = luminance::sample_ambient(adaptive_enabled);
-    state.set_ambient_sample(sample);
+    let theme_mode = state.with_timer(|e| e.config.theme);
+    refresh_ambient_async(app, SampleRegion::FullScreen);
+    let sample = state.ambient_sample();
     let is_dark = theme::resolve_break_is_dark(
         theme_mode,
         sample.map(|s| s.luminance),
@@ -276,11 +337,7 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) -> Result<(), Stri
     if is_preview && state.with_timer(|engine| engine.phase == Phase::Breaking) {
         return Err("Break in progress".into());
     }
-    let previous_sample = state.ambient_sample();
-    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
-
-    let sampled = luminance::sample_ambient(adaptive_enabled);
-    state.set_ambient_sample(sampled);
+    refresh_ambient_async(app, SampleRegion::FullScreen);
     state.set_preview(is_preview);
 
     let native_wayland = is_native_wayland();
@@ -315,7 +372,6 @@ pub fn open_break_overlays(app: &AppHandle, is_preview: bool) -> Result<(), Stri
 
     let win = builder.build().map_err(|err| {
         state.set_preview(false);
-        state.set_ambient_sample(previous_sample);
         err.to_string()
     })?;
     close_tray_menu(app);
@@ -384,11 +440,7 @@ pub fn enter_break_fullscreen(app: &AppHandle, window: &tauri::WebviewWindow) {
 }
 
 pub fn close_break_overlays(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    state.set_preview(false);
-    if app.get_webview_window("pill").is_none() {
-        state.set_ambient_sample(None);
-    }
+    app.state::<AppState>().set_preview(false);
 
     for (label, win) in app.webview_windows() {
         if label.starts_with("break-") {
@@ -399,9 +451,7 @@ pub fn close_break_overlays(app: &AppHandle) {
 
 pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     let state = app.state::<AppState>();
-    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
-    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
-    state.set_ambient_sample(sample);
+    refresh_ambient_async(app, SampleRegion::TopRight);
 
     let (w, h) = if with_note_trigger {
         (120.0, 146.0)
@@ -447,17 +497,23 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
         // Notification type stays strictly off Ubuntu Dock & Alt-Tab, floats at top
         // priority, never steals focus, and accepts clicks on the Note capsule region
         // while the 76px pocket-watch disc above it stays 100% click-through via XFixes.
-        apply_overlay_hints(&win, OverlayKind::Notification, false);
         sync_system_theme(app, &win);
         let note_hit_rect = if with_note_trigger {
             Some((4, 96, 112, 38))
         } else {
             None
         };
-        show_and_pin_overlay(&win, pos, !with_note_trigger, note_hit_rect, false);
+        show_and_pin_overlay(
+            &win,
+            OverlayKind::Notification,
+            pos,
+            !with_note_trigger,
+            note_hit_rect,
+            false,
+        );
 
-        // If the persistent scratchpad is already open at top-right, slide it cleanly below the orb.
-        if with_note_trigger {
+        // If the persistent scratchpad is currently open at top-right, slide it cleanly below the orb.
+        if with_note_trigger && state.is_note_open() {
             if let Some(note_win) = app.get_webview_window("note") {
                 if let (_, _, Some((nx, ny))) = note_window_geometry(app, true) {
                     let _ = note_win.set_position(LogicalPosition::new(nx, ny));
@@ -475,11 +531,8 @@ pub fn close_ambient_orb(app: &AppHandle) {
 
 pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let (adaptive_enabled, saved_pos) =
-        state.with_timer(|e| (e.config.adaptive_luminance, e.config.pill_position));
-    let previous_sample = state.ambient_sample();
-    let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::BottomRight);
-    state.set_ambient_sample(sample);
+    let saved_pos = state.with_timer(|e| e.config.pill_position);
+    refresh_ambient_async(app, SampleRegion::BottomRight);
 
     if let Some(win) = app.get_webview_window("pill") {
         let _ = win.unminimize();
@@ -521,15 +574,11 @@ pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
         builder = builder.position(x, y);
     }
 
-    let win = builder.build().map_err(|err| {
-        state.set_ambient_sample(previous_sample);
-        err.to_string()
-    })?;
+    let win = builder.build().map_err(|err| err.to_string())?;
     close_ambient_orb(app);
     {
-        apply_overlay_hints(&win, OverlayKind::Utility, false);
         sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, target_pos, false, None, false);
+        show_and_pin_overlay(&win, OverlayKind::Utility, target_pos, false, None, false);
 
         // Debounced drag-position persistence: never write at 60Hz while dragging;
         // persist once 600ms after the user finishes moving the pill.
@@ -590,28 +639,33 @@ fn note_window_geometry(app: &AppHandle, below_orb: bool) -> (f64, f64, Option<(
 }
 
 pub fn is_note_window_open(app: &AppHandle) -> bool {
-    app.get_webview_window("note").is_some()
+    app.state::<AppState>().is_note_open()
+}
+
+fn release_note_break_hold(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let previous = st.with_timer(|engine| engine.clone());
+    let triggered = st.with_timer_mut(|e| e.set_break_hold(false));
+    if triggered {
+        if let Err(error) = show_break(app, previous) {
+            eprintln!("Deferred break failed: {error}");
+        }
+    }
+    emit_tick_if_windows_open(app, &st.snapshot());
 }
 
 pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
     let state = app.state::<AppState>();
     state.set_note_open(true);
-    if state.ambient_sample().is_none() {
-        let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
-        let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
-        state.set_ambient_sample(sample);
-    }
+    refresh_ambient_async(app, SampleRegion::TopRight);
 
     let below_orb = app.get_webview_window("orb").is_some();
     let (w, h, pos) = note_window_geometry(app, below_orb);
 
     if let Some(win) = app.get_webview_window("note") {
-        apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
-        let _ = win.set_min_size(Some(LogicalSize::new(w, h)));
-        let _ = win.set_max_size(Some(LogicalSize::new(w, h)));
-        let _ = win.set_size(LogicalSize::new(w, h));
-        show_and_pin_overlay(&win, pos, false, None, wants_focus);
-        let _ = app.emit("note:update", state.notes_snapshot());
+        let _ = win.emit("timer:tick", state.snapshot());
+        let _ = win.emit("note:update", state.notes_snapshot());
+        show_and_pin_overlay(&win, OverlayKind::Utility, pos, false, None, wants_focus);
         return;
     }
 
@@ -637,28 +691,30 @@ pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
     }
 
     if let Ok(win) = builder.build() {
-        apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
         sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, pos, false, None, wants_focus);
-        // Release break_hold and clear open flag if the OS/user closes the note window directly.
+        show_and_pin_overlay(&win, OverlayKind::Utility, pos, false, None, wants_focus);
+        // Hide for instant reuse on close requests, while still releasing break_hold.
         let app_handle = app.clone();
-        win.on_window_event(move |event| {
-            if let WindowEvent::Destroyed = event {
+        win.on_window_event(move |event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                if app_handle.state::<AppState>().is_quitting() {
+                    return;
+                }
+                api.prevent_close();
                 enqueue(&app_handle, |app| {
-                    let st = app.state::<AppState>();
-                    if app.get_webview_window("note").is_none() {
-                        st.set_note_open(false);
-                    }
-                    let previous = st.with_timer(|engine| engine.clone());
-                    let triggered = st.with_timer_mut(|e| e.set_break_hold(false));
-                    if triggered {
-                        if let Err(error) = show_break(app, previous) {
-                            eprintln!("Deferred break failed: {error}");
-                        }
-                    }
-                    emit_tick_if_windows_open(app, &st.snapshot());
+                    close_note_window(app);
+                    release_note_break_hold(app);
                 });
             }
+            WindowEvent::Destroyed => {
+                enqueue(&app_handle, |app| {
+                    if app.get_webview_window("note").is_none() {
+                        app.state::<AppState>().set_note_open(false);
+                    }
+                    release_note_break_hold(app);
+                });
+            }
+            _ => {}
         });
     } else {
         state.set_note_open(false);
@@ -666,12 +722,14 @@ pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
 }
 
 pub fn close_note_window(app: &AppHandle) {
-    app.state::<AppState>().set_note_open(false);
+    let state = app.state::<AppState>();
+    state.set_note_open(false);
     if let Some(win) = app.get_webview_window("note") {
-        let _ = win.destroy();
+        let _ = win.hide();
     }
 }
 
+static LAST_TRAY_MENU_OPEN_MS: AtomicU64 = AtomicU64::new(0);
 static LAST_TRAY_MENU_CLOSE_MS: AtomicU64 = AtomicU64::new(0);
 
 fn now_epoch_ms() -> u64 {
@@ -681,54 +739,12 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn close_tray_menu(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("tray-menu") {
-        if win.is_visible().unwrap_or(false) {
-            LAST_TRAY_MENU_CLOSE_MS.store(now_epoch_ms(), Ordering::SeqCst);
-            let _ = win.hide();
-        }
-    }
-}
-
-/// Toggle the bespoke frosted tray popover anchored near the tray icon,
-/// dynamically sampling local desktop tint behind the anchor corner.
-pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
-    let existing = app.get_webview_window("tray-menu");
-    if existing.as_ref().is_some_and(|win| win.is_visible().unwrap_or(false)) {
-        close_tray_menu(app);
-        return;
-    }
-
-    // Prevent blur-then-click bounce when clicking the tray icon to dismiss an open popover.
-    let closed_ms = LAST_TRAY_MENU_CLOSE_MS.load(Ordering::SeqCst);
-    if now_epoch_ms().saturating_sub(closed_ms) < 220 {
-        return;
-    }
-
-    let w = 224.0;
-    let h = 284.0;
-    let mut region = SampleRegion::TopRight;
-
-    let pos = primary_display(app).map(|d| {
-        let (p, is_top) = d.anchor_popover(anchor, w, h);
-        region = if is_top {
-            SampleRegion::TopRight
-        } else {
-            SampleRegion::BottomRight
-        };
-        p
-    });
-
-    let state = app.state::<AppState>();
-    let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
-    let sample = luminance::sample_ambient_region(adaptive_enabled, region);
-    state.set_ambient_sample(sample);
-
-    if let Some(win) = existing {
-        show_and_pin_overlay(&win, pos, false, None, true);
-        emit_tick_if_windows_open(app, &state.snapshot());
-        return;
-    }
+fn build_tray_menu_window(
+    app: &AppHandle,
+    pos: Option<(f64, f64)>,
+    focused: bool,
+) -> Option<tauri::WebviewWindow> {
+    let (w, h) = (224.0, 284.0);
     let mut builder =
         WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("tray.html".into()))
             .title("RestPulse")
@@ -745,25 +761,103 @@ pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
             .minimizable(false)
             .maximizable(false)
             .zoom_hotkeys_enabled(false)
-            .focused(true);
+            .focused(focused);
 
     if let Some((x, y)) = pos {
         builder = builder.position(x, y);
     }
 
-    if let Ok(win) = builder.build() {
-        apply_overlay_hints(&win, OverlayKind::Utility, true);
-        sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, pos, false, None, true);
+    let win = builder.build().ok()?;
+    apply_overlay_hints(&win, OverlayKind::Utility, true);
+    sync_system_theme(app, &win);
 
-        let app_handle = app.clone();
-        let opened_at = Instant::now();
-        win.on_window_event(move |event| {
-            if let WindowEvent::Focused(false) = event {
-                if opened_at.elapsed() >= Duration::from_millis(200) {
-                    enqueue(&app_handle, close_tray_menu);
-                }
+    let app_handle = app.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            if app_handle.state::<AppState>().is_quitting() {
+                return;
             }
-        });
+            api.prevent_close();
+            enqueue(&app_handle, close_tray_menu);
+        }
+        WindowEvent::Focused(false) => {
+            let st = app_handle.state::<AppState>();
+            let opened_ms = LAST_TRAY_MENU_OPEN_MS.load(Ordering::SeqCst);
+            if st.is_tray_menu_open() && now_epoch_ms().saturating_sub(opened_ms) >= 180 {
+                enqueue(&app_handle, close_tray_menu);
+            }
+        }
+        WindowEvent::Destroyed => {
+            app_handle.state::<AppState>().set_tray_menu_open(false);
+        }
+        _ => {}
+    });
+    Some(win)
+}
+
+/// Silently pre-create the hidden tray popover so the WebView runtime stays warm
+/// across OSes and the first tray click opens without cold-start lag.
+pub fn prewarm_tray_menu(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if state.is_quitting() || app.get_webview_window("tray-menu").is_some() {
+        return;
     }
+    let pos = primary_display(app).map(|d| d.anchor_popover(None, 224.0, 284.0).0);
+    let _ = build_tray_menu_window(app, pos, false);
+}
+
+pub fn close_tray_menu(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    if !state.is_tray_menu_open() {
+        return;
+    }
+    state.set_tray_menu_open(false);
+    LAST_TRAY_MENU_CLOSE_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    if let Some(win) = app.get_webview_window("tray-menu") {
+        let _ = win.hide();
+    }
+}
+
+/// Toggle the bespoke frosted tray popover anchored near the tray icon,
+/// refreshing local desktop tint asynchronously so popup open is non-blocking.
+pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
+    let state = app.state::<AppState>();
+    if state.is_tray_menu_open() {
+        close_tray_menu(app);
+        return;
+    }
+
+    // Prevent blur-then-click bounce when clicking the tray icon to dismiss an open popover.
+    let closed_ms = LAST_TRAY_MENU_CLOSE_MS.load(Ordering::SeqCst);
+    if now_epoch_ms().saturating_sub(closed_ms) < 200 {
+        return;
+    }
+
+    let (w, h) = (224.0, 284.0);
+    let mut region = SampleRegion::TopRight;
+
+    let pos = primary_display(app).map(|d| {
+        let (p, is_top) = d.anchor_popover(anchor, w, h);
+        region = if is_top {
+            SampleRegion::TopRight
+        } else {
+            SampleRegion::BottomRight
+        };
+        p
+    });
+
+    refresh_ambient_async(app, region);
+
+    let win = match app.get_webview_window("tray-menu") {
+        Some(existing) => existing,
+        None => match build_tray_menu_window(app, pos, true) {
+            Some(created) => created,
+            None => return,
+        },
+    };
+
+    state.set_tray_menu_open(true);
+    LAST_TRAY_MENU_OPEN_MS.store(now_epoch_ms(), Ordering::SeqCst);
+    let _ = win.emit("timer:tick", state.snapshot());
+    show_and_pin_overlay(&win, OverlayKind::Utility, pos, false, None, true);
 }

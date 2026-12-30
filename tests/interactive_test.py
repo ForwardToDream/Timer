@@ -49,15 +49,17 @@ def exercise(pid, tray, mouse):
         return matches[0] if matches else None
 
     def popup():
+        t0 = time.perf_counter()
         mouse.click(*tray)
-        rect = wait(lambda: find(224, 248), "open tray menu")
+        rect = wait(lambda: find(224, 284), "open tray menu")
+        print(f"  tray popup visible in {(time.perf_counter() - t0) * 1000:.0f}ms", flush=True)
         time.sleep(0.3)
         return rect
 
     def action(x, y):
         left, top, _, _ = popup()
         mouse.click(left + x, top + y)
-        wait(lambda: not find(224, 248), "dismiss menu")
+        wait(lambda: not find(224, 284), "dismiss menu")
         time.sleep(0.35)
 
     def overlay():
@@ -75,7 +77,7 @@ def exercise(pid, tray, mouse):
         time.sleep(1.2)
         second = capture()
         mouse.press("esc")
-        wait(lambda: not find(224, 248), "Escape")
+        wait(lambda: not find(224, 284), "Escape")
         time.sleep(0.35)
         return first.tobytes() != second.tobytes()
 
@@ -94,7 +96,11 @@ def exercise(pid, tray, mouse):
         time.sleep(1)
         mouse.hotkey("ctrl", "shift", "alt", "e")
         wait(lambda: not overlay(), "emergency exit")
-    action(60, 218)
+    action(110, 208)
+    wait(lambda: find(304, 212), "note window open")
+    action(110, 208)
+    wait(lambda: not find(304, 212), "note window toggle close")
+    action(60, 252)
     wait(lambda: any(r[2] == 420 for r in windows(pid)), "settings")
     if not countdown():
         raise AssertionError("Timer stopped responding")

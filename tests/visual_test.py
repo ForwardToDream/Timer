@@ -684,6 +684,9 @@ SCENARIOS = [
   window.RestPulseTooltip.show(quitBtn);
   const tip = document.querySelector('.rp-tooltip');
   if (!tip || !tip.classList.contains('visible') || tip.textContent !== 'Quit') return 'custom tooltip failed';
+  const tipStyle = getComputedStyle(tip);
+  if (tipStyle.transitionProperty.includes('left') || tipStyle.transitionProperty.includes('top')) return 'tooltip must not transition left/top position';
+  if (!tip.style.left || !tip.style.top) return 'tooltip should position via instant left/top';
   window.RestPulseTooltip.hide();
   noteBtn.click();
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'toggle_note')) return 'trayNoteBtn did not invoke toggle_note';

@@ -55,11 +55,27 @@ fn dispatch_tray_action(app: &AppHandle, action: TrayAction) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             let state = app.state::<AppState>();
             if state.binary_upgraded_on_disk() {
                 state.set_quitting(true);
                 app.restart();
+            }
+            if std::env::var_os("RESTPULSE_TEST_IPC").is_some() {
+                if args.iter().any(|a| a == "--test-toggle-tray") {
+                    state::enqueue(app, |app| windows::toggle_tray_menu(app, None));
+                    return;
+                }
+                if args.iter().any(|a| a == "--test-toggle-note") {
+                    state::enqueue(app, |app| {
+                        let _ = actions::toggle_note(app, false);
+                    });
+                    return;
+                }
+                if args.iter().any(|a| a == "--test-quit") {
+                    state::enqueue(app, actions::request_quit);
+                    return;
+                }
             }
             state::enqueue(app, |app| { let _ = windows::open_settings_window(app); });
         }))
@@ -126,6 +142,14 @@ pub fn run() {
             if !launched_by_autostart {
                 windows::open_settings_window(&handle)?;
             }
+
+            // Quietly pre-warm the lightweight tray popover once startup settles so
+            // the WebView runtime stays hot and the first tray click opens immediately.
+            let prewarm_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                state::enqueue(&prewarm_handle, windows::prewarm_tray_menu);
+            });
 
             Ok(())
         })

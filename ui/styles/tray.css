@@ -24,7 +24,7 @@ body.tray-page {
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
-  animation: tray-pop-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tray-pop-in 0.09s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes tray-pop-in {
