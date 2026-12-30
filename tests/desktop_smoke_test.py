@@ -33,14 +33,15 @@ var out: [[String: Any]] = []
 for w in list {
     guard let owner = w[kCGWindowOwnerPID as String] as? Int32, owner == pid else { continue }
     let layer = w[kCGWindowLayer as String] as? Int ?? 0
-    guard layer == 0 else { continue }
+    // Include normal (0) and floating/always-on-top (3) windows; exclude menu bar status items (25).
+    guard layer >= 0 && layer < 20 else { continue }
     if let bounds = w[kCGWindowBounds as String] as? [String: Any] {
         let x = (bounds["X"] as? NSNumber)?.intValue ?? 0
         let y = (bounds["Y"] as? NSNumber)?.intValue ?? 0
         let width = (bounds["Width"] as? NSNumber)?.intValue ?? 0
         let height = (bounds["Height"] as? NSNumber)?.intValue ?? 0
         if width > 0 && height > 0 {
-            out.append(["x": x, "y": y, "w": width, "h": height])
+            out.append(["x": x, "y": y, "w": width, "h": height, "layer": layer])
         }
     }
 }
@@ -49,6 +50,26 @@ if let data = try? JSONSerialization.data(withJSONObject: out),
     print(text)
 }
 """
+
+_MACOS_WINLIST_BIN: Path | None = None
+
+
+def prepare_macos_winlist(root: Path) -> None:
+    global _MACOS_WINLIST_BIN
+    if sys.platform != "darwin":
+        return
+    src = root / "winlist.swift"
+    out = root / "winlist"
+    src.write_text(SWIFT_WINDOWS_SCRIPT, encoding="utf-8")
+    proc = subprocess.run(
+        ["swiftc", "-O", str(src), "-o", str(out)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if proc.returncode == 0 and out.exists():
+        _MACOS_WINLIST_BIN = out
 
 
 def visible_windows(pid: int) -> list[dict]:
@@ -83,8 +104,13 @@ def visible_windows(pid: int) -> list[dict]:
         return result
 
     if sys.platform == "darwin":
+        cmd = (
+            [str(_MACOS_WINLIST_BIN), str(pid)]
+            if _MACOS_WINLIST_BIN is not None
+            else ["swift", "-e", SWIFT_WINDOWS_SCRIPT, str(pid)]
+        )
         proc = subprocess.run(
-            ["swift", "-e", SWIFT_WINDOWS_SCRIPT, str(pid)],
+            cmd,
             capture_output=True,
             text=True,
             timeout=15,
@@ -150,7 +176,9 @@ def is_settings_window(win: dict) -> bool:
 
 
 def poll_interval() -> float:
-    return 0.025 if sys.platform in ("win32", "linux") else 0.08
+    if sys.platform == "darwin" and _MACOS_WINLIST_BIN is None:
+        return 0.08
+    return 0.025
 
 
 def wait_for(predicate, label: str, app: subprocess.Popen, timeout: float = 15.0):
@@ -299,7 +327,9 @@ def main() -> int:
     assert binary.exists(), f"Built binary not found: {binary}"
 
     with tempfile.TemporaryDirectory(prefix="restpulse-ci-") as tmp:
-        env = prepare_sandbox(Path(tmp))
+        tmp_path = Path(tmp)
+        prepare_macos_winlist(tmp_path)
+        env = prepare_sandbox(tmp_path)
         app = subprocess.Popen([str(binary), "--autostart"], env=env)
         try:
             # 1. Wait for idle pre-warming (1.2s) and confirm zero visible windows.
