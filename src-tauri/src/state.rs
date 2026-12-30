@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::luminance::AmbientSample;
-use crate::notes::{load_notes, now_millis, save_notes_atomic, NoteStore, NoteWindowMode, NotesSnapshot};
+use crate::notes::{load_notes, now_millis, save_notes_atomic, NoteStore, NotesSnapshot};
 use crate::timer::{SharedTimer, TimerEngine, TimerSnapshot};
 use crate::upgrade::ExeFingerprint;
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ pub struct AppState {
     config_path: PathBuf,
     notes_path: PathBuf,
     notes: Mutex<NoteStore>,
-    note_mode: Mutex<NoteWindowMode>,
+    note_open: AtomicBool,
     exe_fingerprint: Option<ExeFingerprint>,
     ambient_sample: Mutex<Option<AmbientSample>>,
     system_dark: AtomicBool,
@@ -68,7 +68,7 @@ impl AppState {
             config_path,
             notes_path,
             notes: Mutex::new(notes),
-            note_mode: Mutex::new(NoteWindowMode::Compose),
+            note_open: AtomicBool::new(false),
             exe_fingerprint,
             ambient_sample: Mutex::new(None),
             system_dark: AtomicBool::new(false),
@@ -111,56 +111,73 @@ impl AppState {
         let preview = self.is_preview();
         let ambient = self.ambient_sample();
         let system_dark = self.system_dark();
-        self.with_timer(|e| e.snapshot_with_context(preview, ambient, system_dark))
+        let has_note = self.has_note_content();
+        let note_open = self.is_note_open();
+        let mut snap = self.with_timer(|e| e.snapshot_with_context(preview, ambient, system_dark));
+        snap.has_note = has_note;
+        snap.note_open = note_open;
+        snap
     }
 
     pub fn notes_snapshot(&self) -> NotesSnapshot {
         let store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
-        let mode = *self.note_mode.lock().unwrap_or_else(|p| p.into_inner());
-        NotesSnapshot {
-            notes: store.notes.clone(),
-            pending_recall: store.pending_recall,
-            mode,
-        }
+        store.snapshot()
     }
 
-    pub fn has_pending_note_recall(&self) -> bool {
+    pub fn has_note_content(&self) -> bool {
         let store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
-        store.pending_recall && !store.notes.is_empty()
+        store.has_content()
     }
 
-    pub fn set_note_mode(&self, mode: NoteWindowMode) {
-        *self.note_mode.lock().unwrap_or_else(|p| p.into_inner()) = mode;
+    pub fn is_note_open(&self) -> bool {
+        self.note_open.load(Ordering::SeqCst)
     }
 
-    pub fn save_parked_note(&self, text: &str) -> Result<NotesSnapshot, String> {
-        let cloned = {
+    pub fn set_note_open(&self, v: bool) {
+        self.note_open.store(v, Ordering::SeqCst);
+    }
+
+    pub fn update_note(&self, text: &str) -> Result<(NotesSnapshot, bool), String> {
+        let (to_save, snap, has_changed) = {
             let mut store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
-            if !store.push(text, now_millis()) {
-                return Ok(NotesSnapshot {
-                    notes: store.notes.clone(),
-                    pending_recall: store.pending_recall,
-                    mode: *self.note_mode.lock().unwrap_or_else(|p| p.into_inner()),
-                });
-            }
-            store.clone()
+            let prev_has = store.has_content();
+            let changed = store.set_current(text, now_millis());
+            let next_has = store.has_content();
+            let cloned = if changed { Some(store.clone()) } else { None };
+            (cloned, store.snapshot(), prev_has != next_has)
         };
-        save_notes_atomic(&self.notes_path, &cloned)?;
-        Ok(self.notes_snapshot())
-    }
-
-    pub fn dismiss_note_recall(&self) {
-        let changed = {
-            let mut store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
-            if store.dismiss_recall() {
-                Some(store.clone())
-            } else {
-                None
-            }
-        };
-        if let Some(store) = changed {
-            let _ = save_notes_atomic(&self.notes_path, &store);
+        if let Some(store) = to_save {
+            save_notes_atomic(&self.notes_path, &store)?;
         }
+        Ok((snap, has_changed))
+    }
+
+    pub fn clear_note(&self) -> Result<(NotesSnapshot, bool), String> {
+        let (to_save, snap) = {
+            let mut store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
+            let changed = store.clear_current(now_millis());
+            let cloned = if changed { Some(store.clone()) } else { None };
+            (cloned, store.snapshot())
+        };
+        let changed = to_save.is_some();
+        if let Some(store) = to_save {
+            save_notes_atomic(&self.notes_path, &store)?;
+        }
+        Ok((snap, changed))
+    }
+
+    pub fn restore_note_history(&self, index: usize) -> Result<(NotesSnapshot, bool), String> {
+        let (to_save, snap) = {
+            let mut store = self.notes.lock().unwrap_or_else(|p| p.into_inner());
+            let changed = store.restore_history(index, now_millis());
+            let cloned = if changed { Some(store.clone()) } else { None };
+            (cloned, store.snapshot())
+        };
+        let changed = to_save.is_some();
+        if let Some(store) = to_save {
+            save_notes_atomic(&self.notes_path, &store)?;
+        }
+        Ok((snap, changed))
     }
 
     pub fn system_dark(&self) -> bool {

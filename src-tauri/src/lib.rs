@@ -41,6 +41,7 @@ fn dispatch_tray_action(app: &AppHandle, action: TrayAction) {
             TrayAction::BreakNow => actions::start_break_now(app).map(|_| ()),
             TrayAction::SkipPhase => actions::skip_phase(app, false).map(|_| ()),
             TrayAction::ResetCycle => actions::reset_cycle(app).map(|_| ()),
+            TrayAction::ToggleNote => actions::toggle_note(app, false).map(|_| ()),
             TrayAction::OpenSettings => windows::open_settings_window(app),
             TrayAction::Quit => return actions::request_quit(app),
         };
@@ -83,8 +84,10 @@ pub fn run() {
             commands::break_enter_fullscreen,
             commands::play_chime,
             commands::get_notes,
-            commands::set_note_mode,
-            commands::save_parked_note,
+            commands::toggle_note,
+            commands::update_note,
+            commands::clear_note,
+            commands::restore_note_history,
             commands::close_note_window,
             commands::open_settings,
             commands::close_tray_menu,
@@ -100,7 +103,6 @@ pub fn run() {
             }
 
             let engine = TimerEngine::new(cfg);
-            let initial_snap = engine.snapshot(false);
             let exe_fingerprint =
                 tauri::process::current_binary(&handle.env())
                     .ok()
@@ -116,6 +118,7 @@ pub fn run() {
                 needs_cache_clear,
             ));
 
+            let initial_snap = handle.state::<AppState>().snapshot();
             tray::init_tray(&handle, &initial_snap, dispatch_tray_action)?;
             runner::spawn_timer_loop(handle.clone());
 

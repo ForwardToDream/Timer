@@ -23,6 +23,7 @@ pub enum TrayAction {
     BreakNow,
     SkipPhase,
     ResetCycle,
+    ToggleNote,
     OpenSettings,
     Quit,
 }
@@ -33,11 +34,14 @@ struct LinuxMenuItems {
     break_now_item: MenuItem<Wry>,
     skip_item: MenuItem<Wry>,
     reset_item: MenuItem<Wry>,
+    note_item: MenuItem<Wry>,
     settings_item: MenuItem<Wry>,
     quit_item: MenuItem<Wry>,
     last_locale: String,
     last_status_text: String,
     last_pause_label: String,
+    last_note_label: String,
+    last_note_enabled: Option<bool>,
     last_action_locked: Option<bool>,
 }
 
@@ -96,6 +100,8 @@ where
             .map_err(|e| format!("create reset menu item: {e}"))?;
         let sep2 = PredefinedMenuItem::separator(app)
             .map_err(|e| format!("create separator 2: {e}"))?;
+        let note_item = MenuItem::with_id(app, "toggle_note", &s.park_note, true, None::<&str>)
+            .map_err(|e| format!("create note menu item: {e}"))?;
         let settings_item = MenuItem::with_id(app, "settings", &s.settings, true, None::<&str>)
             .map_err(|e| format!("create settings menu item: {e}"))?;
         let quit_item = MenuItem::with_id(app, "quit", &s.quit, true, None::<&str>)
@@ -111,6 +117,7 @@ where
                 &skip_item,
                 &reset_item,
                 &sep2,
+                &note_item,
                 &settings_item,
                 &quit_item,
             ],
@@ -127,6 +134,7 @@ where
                     "break_now" => Some(TrayAction::BreakNow),
                     "skip_phase" => Some(TrayAction::SkipPhase),
                     "reset_cycle" => Some(TrayAction::ResetCycle),
+                    "toggle_note" => Some(TrayAction::ToggleNote),
                     "settings" => Some(TrayAction::OpenSettings),
                     "quit" => Some(TrayAction::Quit),
                     _ => None,
@@ -142,11 +150,14 @@ where
             break_now_item,
             skip_item,
             reset_item,
+            note_item,
             settings_item,
             quit_item,
             last_locale: initial.locale.clone(),
             last_status_text: String::new(),
             last_pause_label: String::new(),
+            last_note_label: String::new(),
+            last_note_enabled: None,
             last_action_locked: None,
         });
     } else {
@@ -251,6 +262,22 @@ fn update_native_tray(rt: &mut TrayRuntime, snap: &TimerSnapshot, failed: bool) 
         if menu.last_pause_label != *pause_label {
             let _ = menu.toggle_pause_item.set_text(pause_label);
             menu.last_pause_label = pause_label.clone();
+        }
+
+        let note_label = if snap.has_note {
+            format!("{} •", s.park_note)
+        } else {
+            s.park_note.clone()
+        };
+        if menu.last_note_label != note_label {
+            let _ = menu.note_item.set_text(&note_label);
+            menu.last_note_label = note_label;
+        }
+
+        let note_enabled = !(snap.phase == Phase::Breaking && !snap.paused);
+        if menu.last_note_enabled != Some(note_enabled) {
+            let _ = menu.note_item.set_enabled(note_enabled);
+            menu.last_note_enabled = Some(note_enabled);
         }
 
         let action_locked = snap.phase == Phase::Breaking

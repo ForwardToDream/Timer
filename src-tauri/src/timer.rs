@@ -39,6 +39,8 @@ pub struct TimerSnapshot {
     pub is_preview: bool,
     pub break_hold: bool,
     pub break_waiting_on_hold: bool,
+    pub has_note: bool,
+    pub note_open: bool,
     pub cycles_completed: u32,
 }
 
@@ -93,6 +95,7 @@ impl TimerEngine {
         }
     }
 
+    #[cfg(test)]
     pub fn snapshot(&self, is_preview: bool) -> TimerSnapshot {
         self.snapshot_with_context(is_preview, None, false)
     }
@@ -141,6 +144,8 @@ impl TimerEngine {
             break_waiting_on_hold: self.phase == Phase::Working
                 && self.break_hold
                 && self.remaining_secs == 0,
+            has_note: false,
+            note_open: false,
             cycles_completed: self.cycles_completed,
         }
     }

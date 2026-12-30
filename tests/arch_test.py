@@ -206,7 +206,8 @@ def test_window_compositor_safety() -> None:
 def test_window_dispatch() -> None:
     commands = (RUST_SRC / "commands.rs").read_text(encoding="utf-8")
     for name in ("start_break_now", "skip_phase", "toggle_pause", "pause_break",
-                 "open_settings", "preview_break", "set_note_mode", "save_parked_note"):
+                 "open_settings", "preview_break", "toggle_note", "update_note",
+                 "clear_note", "restore_note_history", "close_note_window"):
         assert f"pub async fn {name}(" in commands, f"{name} must create windows asynchronously"
     capabilities = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())
     assert {"tray-menu", "note"}.issubset(capabilities["windows"])

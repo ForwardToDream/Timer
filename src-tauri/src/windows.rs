@@ -1,7 +1,7 @@
 use crate::config::save_atomic;
 use crate::display::{physical_to_logical_point, DisplayMetrics};
 use crate::luminance::{self, SampleRegion};
-use crate::notes::NoteWindowMode;
+use crate::notes::NotesSnapshot;
 use crate::state::{enqueue, AppState};
 use crate::theme;
 use crate::timer::{Phase, TimerEngine, TimerSnapshot};
@@ -178,6 +178,12 @@ pub fn has_visible_windows(app: &AppHandle) -> bool {
 pub fn emit_tick_if_windows_open(app: &AppHandle, snap: &TimerSnapshot) {
     if !app.webview_windows().is_empty() {
         let _ = app.emit("timer:tick", snap);
+    }
+}
+
+pub fn emit_note_update(app: &AppHandle, snap: &NotesSnapshot) {
+    if app.get_webview_window("note").is_some() {
+        let _ = app.emit("note:update", snap);
     }
 }
 
@@ -449,6 +455,15 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
             None
         };
         show_and_pin_overlay(&win, pos, !with_note_trigger, note_hit_rect, false);
+
+        // If the persistent scratchpad is already open at top-right, slide it cleanly below the orb.
+        if with_note_trigger {
+            if let Some(note_win) = app.get_webview_window("note") {
+                if let (_, _, Some((nx, ny))) = note_window_geometry(app, true) {
+                    let _ = note_win.set_position(LogicalPosition::new(nx, ny));
+                }
+            }
+        }
     }
 }
 
@@ -567,27 +582,28 @@ pub fn close_floating_pill(app: &AppHandle) {
     }
 }
 
-fn note_window_geometry(app: &AppHandle, mode: NoteWindowMode) -> (f64, f64, Option<(f64, f64)>) {
-    let (w, h, top_offset) = match mode {
-        // Place Compose cleanly beneath the 120x146 orb (y=44..190); Recall at top-right.
-        NoteWindowMode::Compose => (304.0, 192.0, 196.0),
-        NoteWindowMode::Recall => (304.0, 210.0, 44.0),
-    };
+fn note_window_geometry(app: &AppHandle, below_orb: bool) -> (f64, f64, Option<(f64, f64)>) {
+    // Place cleanly beneath the 120x146 orb (y=44..190) when orb is visible, otherwise top-right.
+    let (w, h, top_offset) = (304.0, 212.0, if below_orb { 196.0 } else { 44.0 });
     let pos = primary_display(app).map(|d| d.top_right(w, 20.0, top_offset));
     (w, h, pos)
 }
 
-pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
+pub fn is_note_window_open(app: &AppHandle) -> bool {
+    app.get_webview_window("note").is_some()
+}
+
+pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
     let state = app.state::<AppState>();
-    state.set_note_mode(mode);
+    state.set_note_open(true);
     if state.ambient_sample().is_none() {
         let adaptive_enabled = state.with_timer(|e| e.config.adaptive_luminance);
         let sample = luminance::sample_ambient_region(adaptive_enabled, SampleRegion::TopRight);
         state.set_ambient_sample(sample);
     }
 
-    let (w, h, pos) = note_window_geometry(app, mode);
-    let wants_focus = mode == NoteWindowMode::Compose;
+    let below_orb = app.get_webview_window("orb").is_some();
+    let (w, h, pos) = note_window_geometry(app, below_orb);
 
     if let Some(win) = app.get_webview_window("note") {
         apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
@@ -624,27 +640,33 @@ pub fn open_note_window(app: &AppHandle, mode: NoteWindowMode) {
         apply_overlay_hints(&win, OverlayKind::Utility, wants_focus);
         sync_system_theme(app, &win);
         show_and_pin_overlay(&win, pos, false, None, wants_focus);
-        // Release break_hold automatically if the OS/user closes the note window directly.
+        // Release break_hold and clear open flag if the OS/user closes the note window directly.
         let app_handle = app.clone();
         win.on_window_event(move |event| {
             if let WindowEvent::Destroyed = event {
                 enqueue(&app_handle, |app| {
                     let st = app.state::<AppState>();
+                    if app.get_webview_window("note").is_none() {
+                        st.set_note_open(false);
+                    }
                     let previous = st.with_timer(|engine| engine.clone());
                     let triggered = st.with_timer_mut(|e| e.set_break_hold(false));
                     if triggered {
                         if let Err(error) = show_break(app, previous) {
                             eprintln!("Deferred break failed: {error}");
                         }
-                        emit_tick_if_windows_open(app, &st.snapshot());
                     }
+                    emit_tick_if_windows_open(app, &st.snapshot());
                 });
             }
         });
+    } else {
+        state.set_note_open(false);
     }
 }
 
 pub fn close_note_window(app: &AppHandle) {
+    app.state::<AppState>().set_note_open(false);
     if let Some(win) = app.get_webview_window("note") {
         let _ = win.destroy();
     }
@@ -684,7 +706,7 @@ pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
     }
 
     let w = 224.0;
-    let h = 248.0;
+    let h = 284.0;
     let mut region = SampleRegion::TopRight;
 
     let pos = primary_display(app).map(|d| {

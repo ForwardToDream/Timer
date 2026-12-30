@@ -18,6 +18,7 @@ pub struct TrayStrings {
     pub break_now: String,
     pub skip: String,
     pub reset: String,
+    pub park_note: String,
     pub settings: String,
     pub quit: String,
     pub short_rest: String,

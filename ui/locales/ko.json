@@ -42,9 +42,11 @@
   "microBreak": "10분 멀리보기",
   "breathGuide": "호흡 가이드",
   "parkNote": "메모",
-  "parkTitle": "생각 메모",
+  "parkTitle": "메모",
   "parkPlaceholder": "다음 할 일을 메모…",
   "holdingBreak": "휴식 대기 중",
-  "lastThought": "이전 메모",
-  "copy": "복사"
+  "copy": "복사",
+  "clear": "지우기",
+  "recentNotes": "최근 기록",
+  "done": "완료"
 }

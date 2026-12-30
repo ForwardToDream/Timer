@@ -11,7 +11,7 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | | `display.rs` | Primary-display logical geometry, HiDPI scale normalization, window clamping |
 | | `i18n.rs` | Embedded 15-locale bundles (`ui/locales/*.json`), OS locale resolution |
 | | `luminance.rs` | Cross-platform ambient luminance & RGB tint sampler (`AmbientSample`) |
-| | `notes.rs` | Atomic `notes.json` Thought Parking store (caps at 5 recent notes) |
+| | `notes.rs` | Atomic `notes.json` persistent scratchpad store (active draft + 5-item cleared history) |
 | | `theme.rs` | Pure theme & backing RGBA resolver (driven by Tauri native `win.theme()`) |
 | | `timer.rs` | Deterministic work/break/cooldown/10m micro-break state machine (`TimerEngine`) |
 | | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |

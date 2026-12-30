@@ -41,10 +41,12 @@
   "adaptiveLight": "螢幕亮度適配",
   "microBreak": "10m 遠眺",
   "breathGuide": "呼吸引導",
-  "parkNote": "記一下",
-  "parkTitle": "思路暫存",
+  "parkNote": "便籤",
+  "parkTitle": "便籤",
   "parkPlaceholder": "寫下此刻思路或下一步…",
   "holdingBreak": "輸入中暫緩",
-  "lastThought": "上次思路",
-  "copy": "複製"
+  "copy": "複製",
+  "clear": "清空",
+  "recentNotes": "最近紀錄",
+  "done": "完成"
 }

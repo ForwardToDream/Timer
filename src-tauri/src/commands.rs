@@ -107,21 +107,35 @@ pub fn get_notes(app: AppHandle) -> NotesSnapshot {
 }
 
 #[tauri::command]
-pub async fn set_note_mode(app: AppHandle, mode: String) -> Result<NotesSnapshot, String> {
-    run_action(&app, move |app| actions::set_note_mode(app, &mode)).await
+pub async fn toggle_note(app: AppHandle, hold_break: Option<bool>) -> Result<NotesSnapshot, String> {
+    run_action(&app, move |app| {
+        actions::toggle_note(app, hold_break.unwrap_or(false))
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn save_parked_note(app: AppHandle, text: String) -> Result<NotesSnapshot, String> {
-    run_action(&app, move |app| actions::save_parked_note(app, text)).await
+pub async fn update_note(app: AppHandle, text: String) -> Result<NotesSnapshot, String> {
+    run_action(&app, move |app| actions::update_note(app, text)).await
 }
 
 #[tauri::command]
-pub async fn close_note_window(app: AppHandle) -> Result<(), String> {
-    run_action(&app, |app| {
-        actions::close_note(app);
+pub async fn clear_note(app: AppHandle) -> Result<NotesSnapshot, String> {
+    run_action(&app, actions::clear_note).await
+}
+
+#[tauri::command]
+pub async fn restore_note_history(app: AppHandle, index: usize) -> Result<NotesSnapshot, String> {
+    run_action(&app, move |app| actions::restore_note_history(app, index)).await
+}
+
+#[tauri::command]
+pub async fn close_note_window(app: AppHandle, text: Option<String>) -> Result<(), String> {
+    run_action(&app, move |app| {
+        actions::close_note(app, text);
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]

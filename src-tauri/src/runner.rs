@@ -1,4 +1,3 @@
-use crate::notes::NoteWindowMode;
 use crate::state::{run_action, AppState};
 use crate::timer::Phase;
 use crate::{audio, tray, windows};
@@ -90,8 +89,8 @@ fn tick(app: &AppHandle, wall_gap_secs: u64) -> Result<(), String> {
             Phase::Breaking => windows::show_break(app, previous)?,
             Phase::Working => {
                 windows::close_break_overlays(app);
-                if app.state::<AppState>().has_pending_note_recall() {
-                    windows::open_note_window(app, NoteWindowMode::Recall);
+                if app.state::<AppState>().has_note_content() {
+                    windows::open_note_window(app, false);
                 }
             }
         }

@@ -42,9 +42,11 @@
   "microBreak": "10dk bakış",
   "breathGuide": "Nefes",
   "parkNote": "Not",
-  "parkTitle": "Fikri park et",
+  "parkTitle": "Not",
   "parkPlaceholder": "Sonraki adımı yaz…",
   "holdingBreak": "Mola bekliyor",
-  "lastThought": "Son not",
-  "copy": "Kopyala"
+  "copy": "Kopyala",
+  "clear": "Temizle",
+  "recentNotes": "Son",
+  "done": "Tamam"
 }

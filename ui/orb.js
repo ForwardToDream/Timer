@@ -19,6 +19,7 @@
   const orbGlyph = document.getElementById("orbGlyph");
   const orbGlyphIcon = document.getElementById("orbGlyphIcon");
   const orbNoteBtn = document.getElementById("orbNoteBtn");
+  const orbNoteDot = document.getElementById("orbNoteDot");
 
   orbArc.style.strokeDasharray = `${CIRCUMFERENCE}`;
   orbArcGlow.style.strokeDasharray = `${CIRCUMFERENCE}`;
@@ -78,6 +79,17 @@
       activeLocale = I18n.applyDOM(snap.locale);
     }
 
+    const hasNote = Boolean(snap.has_note);
+    if (orbNoteBtn && dirty.changed("hasNote", hasNote)) {
+      orbNoteBtn.classList.toggle("has-note", hasNote);
+      if (orbNoteDot) orbNoteDot.classList.toggle("hidden", !hasNote);
+    }
+    const noteOpen = Boolean(snap.note_open);
+    if (orbNoteBtn && dirty.changed("noteOpen", noteOpen)) {
+      orbNoteBtn.classList.toggle("active", noteOpen);
+      orbNoteBtn.setAttribute("aria-pressed", noteOpen ? "true" : "false");
+    }
+
     if (isMicro) {
       totalWindowSecs = MICRO_TOTAL_SECS;
       targetRatio = Math.min(1, Math.max(0, microSecs / MICRO_TOTAL_SECS));
@@ -117,8 +129,8 @@
 
   if (orbNoteBtn) {
     orbNoteBtn.addEventListener("click", () => {
-      invoke("set_note_mode", { mode: "compose" }).catch((err) => {
-        console.error("set_note_mode failed:", err);
+      invoke("toggle_note", { holdBreak: true }).catch((err) => {
+        console.error("toggle_note failed:", err);
       });
     });
   }

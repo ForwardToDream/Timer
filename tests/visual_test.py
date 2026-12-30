@@ -436,6 +436,8 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
+            "has_note": True,
+            "note_open": False,
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#141a22', 'important');",
@@ -443,6 +445,7 @@ SCENARIOS = [
 (() => {
   const shell = document.getElementById('orbShell');
   const btn = document.getElementById('orbNoteBtn');
+  const dot = document.getElementById('orbNoteDot');
   const r = shell.getBoundingClientRect();
   const b = btn.getBoundingClientRect();
   if (Math.round(r.width) !== 76 || Math.round(r.height) !== 76) return 'expected 76x76 orb, got ' + r.width + 'x' + r.height;
@@ -450,13 +453,15 @@ SCENARIOS = [
   if (shell.querySelectorAll('line').length !== 0) return 'orb must not have dial tick marks';
   if (document.documentElement.getAttribute('data-orb-mode') !== 'prebreak') return 'expected prebreak orb mode';
   if (btn.classList.contains('hidden')) return 'orbNoteBtn must be visible in prebreak mode';
+  if (!btn.classList.contains('has-note')) return 'orbNoteBtn should indicate non-empty note';
+  if (!dot || dot.classList.contains('hidden')) return 'orbNoteDot should be visible when has_note is true';
   if (b.height < 26 || b.height > 34) return 'orbNoteBtn height inflated: ' + b.height;
   if (b.top < r.bottom) return 'orbNoteBtn must sit below orbShell';
   if (b.left < 4 || b.right > 116 || b.top < 96 || b.bottom > 134) return 'orbNoteBtn outside XFixes hit rect (4,96,112,38): ' + JSON.stringify(b);
   if (!window.RestPulseRender || typeof window.RestPulseRender.createFrameLoop !== 'function') return 'missing RestPulseRender in orb.html';
   if (!getComputedStyle(document.documentElement).getPropertyValue('--glass-frosted').trim()) return 'missing frosted glass token';
   btn.click();
-  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'set_note_mode' && c.args.mode === 'compose')) return 'orbNoteBtn click did not invoke set_note_mode(compose)';
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'toggle_note' && c.args && c.args.holdBreak === true)) return 'orbNoteBtn click did not invoke toggle_note(holdBreak=true)';
   return 'OK';
 })()
 """,
@@ -503,10 +508,10 @@ SCENARIOS = [
 """,
     },
     {
-        "name": "note-compose",
+        "name": "note-prebreak",
         "file": "note.html",
         "width": 304,
-        "height": 192,
+        "height": 212,
         "config": {**BASE_CFG, "theme": "dark", "locale": "en"},
         "state": {
             "phase": "working",
@@ -517,6 +522,8 @@ SCENARIOS = [
             "cooldown_remaining_secs": 0,
             "break_hold": True,
             "break_waiting_on_hold": True,
+            "has_note": True,
+            "note_open": True,
             "adaptive_luminance": True,
             "ambient_rgb": [22, 30, 36],
             "theme": "dark",
@@ -526,23 +533,33 @@ SCENARIOS = [
             "is_preview": False,
             "cycles_completed": 2,
         },
-        "notes": {"mode": "compose", "pending_recall": False, "notes": []},
-        "before_capture_js": "document.getElementById('noteInput').value = 'Check Arch deps_hash cache hit and verify pill debounce.';",
+        "notes": {
+            "current": "Check Arch deps_hash cache hit and verify pill debounce.",
+            "updated_at_ms": 1735451940000,
+            "has_content": True,
+            "history": [],
+        },
         "assert_js": """
 (() => {
-  if (document.getElementById('composeCard').classList.contains('hidden')) return 'composeCard should be visible';
+  const input = document.getElementById('noteInput');
+  if (!input.value.includes('deps_hash')) return 'noteInput should hydrate existing persistent note';
+  if (document.getElementById('holdBadge').classList.contains('hidden')) return 'holdBadge should be visible when holding break';
   if (!document.getElementById('holdBadge').classList.contains('waiting')) return 'holdBadge should show waiting state at 00:00';
+  if (document.getElementById('holdConfirmGroup').classList.contains('hidden')) return 'holdConfirmGroup should be visible during break hold';
+  input.value = 'Check Arch deps_hash cache hit + test tray note toggle';
+  input.dispatchEvent(new Event('input'));
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
-  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'save_parked_note' && c.args.text.includes('deps_hash'))) return 'Ctrl+Enter did not invoke save_parked_note';
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'close_note_window' && c.args && c.args.text.includes('tray note toggle'))) return 'Ctrl+Enter did not flush and fold via close_note_window';
+  if (!input.value.includes('tray note toggle')) return 'Ctrl+Enter must preserve note text instead of clearing';
   return 'OK';
 })()
 """,
     },
     {
-        "name": "note-recall",
+        "name": "note-working",
         "file": "note.html",
         "width": 304,
-        "height": 210,
+        "height": 212,
         "config": {**BASE_CFG, "theme": "light", "locale": "en"},
         "state": {
             "phase": "working",
@@ -553,6 +570,8 @@ SCENARIOS = [
             "cooldown_remaining_secs": 0,
             "break_hold": False,
             "break_waiting_on_hold": False,
+            "has_note": True,
+            "note_open": True,
             "adaptive_luminance": True,
             "ambient_rgb": [235, 218, 196],
             "theme": "light",
@@ -563,23 +582,30 @@ SCENARIOS = [
             "cycles_completed": 3,
         },
         "notes": {
-            "mode": "recall",
-            "pending_recall": True,
-            "notes": [
-                {"text": "Resume tracing windows.rs scale_factor clamping", "timestamp_ms": 1735451940000},
+            "current": "Resume tracing windows.rs scale_factor clamping",
+            "updated_at_ms": 1735451940000,
+            "has_content": True,
+            "history": [
                 {"text": "Double-check macOS universal dmg upload", "timestamp_ms": 1735448000000},
                 {"text": "Clean up stale tag caches", "timestamp_ms": 1735444000000},
             ],
         },
         "assert_js": """
 (() => {
-  if (document.getElementById('recallCard').classList.contains('hidden')) return 'recallCard should be visible';
-  if (!document.getElementById('recallBody').textContent.includes('scale_factor')) return 'recallBody text mismatch';
-  if (document.getElementById('historyToggleBtn').classList.contains('hidden')) return 'historyToggleBtn should be visible with >1 notes';
+  const input = document.getElementById('noteInput');
+  if (!document.getElementById('holdBadge').classList.contains('hidden')) return 'holdBadge should be hidden outside break hold';
+  if (!document.getElementById('holdConfirmGroup').classList.contains('hidden')) return 'holdConfirmGroup should be hidden outside break hold';
+  if (!input.value.includes('scale_factor')) return 'noteInput text mismatch';
+  if (document.getElementById('historyToggleBtn').classList.contains('hidden')) return 'historyToggleBtn should be visible with cleared history';
   document.getElementById('historyToggleBtn').click();
-  if (document.querySelectorAll('#historyList .note-history-item').length !== 2) return 'expected 2 older history items';
-  document.getElementById('closeRecallBtn').click();
-  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'close_note_window')) return 'closeRecallBtn did not invoke close_note_window';
+  const items = document.querySelectorAll('#historyList .note-history-item');
+  if (items.length !== 2) return 'expected 2 history items';
+  items[0].click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'restore_note_history' && c.args && c.args.index === 0)) return 'history click did not invoke restore_note_history';
+  document.getElementById('clearNoteBtn').click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'clear_note')) return 'clearNoteBtn did not invoke clear_note';
+  document.getElementById('closeNoteBtn').click();
+  if (!window.__TAURI_CALLS__.some(c => c.cmd === 'close_note_window')) return 'closeNoteBtn did not invoke close_note_window';
   return 'OK';
 })()
 """,
@@ -623,7 +649,7 @@ SCENARIOS = [
         "name": "tray-light",
         "file": "tray.html",
         "width": 224,
-        "height": 248,
+        "height": 284,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en"},
         "state": {
             "phase": "working",
@@ -642,6 +668,8 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
+            "has_note": True,
+            "note_open": False,
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#ebe2d2', 'important');",
@@ -649,13 +677,16 @@ SCENARIOS = [
 (() => {
   if (document.getElementById('trayTime').textContent !== '03:36') return 'trayTime mismatch';
   if (document.getElementById('trayPhaseLabel').textContent !== 'Work') return 'trayPhaseLabel mismatch';
+  const noteBtn = document.getElementById('trayNoteBtn');
+  if (!noteBtn || noteBtn.disabled) return 'trayNoteBtn should be enabled during work';
+  if (document.getElementById('trayNoteDot').classList.contains('hidden')) return 'trayNoteDot should be visible when has_note is true';
   const quitBtn = document.getElementById('trayQuitBtn');
   window.RestPulseTooltip.show(quitBtn);
   const tip = document.querySelector('.rp-tooltip');
   if (!tip || !tip.classList.contains('visible') || tip.textContent !== 'Quit') return 'custom tooltip failed';
   window.RestPulseTooltip.hide();
-  document.getElementById('traySettingsBtn').click();
-  if (!window.__TAURI_CALLS__.some(x => x.cmd === 'open_settings')) return 'traySettingsBtn did not invoke open_settings';
+  noteBtn.click();
+  if (!window.__TAURI_CALLS__.some(x => x.cmd === 'toggle_note')) return 'trayNoteBtn did not invoke toggle_note';
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   if (!window.__TAURI_CALLS__.some(x => x.cmd === 'close_tray_menu')) return 'Escape did not invoke close_tray_menu';
   return 'OK';
@@ -666,7 +697,7 @@ SCENARIOS = [
         "name": "tray-dark-locked",
         "file": "tray.html",
         "width": 224,
-        "height": 248,
+        "height": 284,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en", "strict_mode": True},
         "state": {
             "phase": "breaking",
@@ -685,6 +716,8 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
+            "has_note": True,
+            "note_open": False,
             "cycles_completed": 2,
         },
         "before_capture_js": "document.body.style.setProperty('background', '#131920', 'important');",
@@ -694,6 +727,7 @@ SCENARIOS = [
   if (!document.getElementById('trayPauseBtn').disabled) return 'pause must be disabled under strict break';
   if (!document.getElementById('traySkipBtn').disabled) return 'skip must be disabled under strict break';
   if (!document.getElementById('trayResetBtn').disabled) return 'reset must be disabled under strict break';
+  if (!document.getElementById('trayNoteBtn').disabled) return 'note must be disabled during active break';
   if (document.getElementById('traySettingsBtn').disabled) return 'settings must stay enabled';
   return 'OK';
 })()
@@ -716,7 +750,7 @@ def start_ui_server():
 
 
 def build_mock_script(cfg: dict, state: dict, notes: dict | None = None) -> str:
-    notes_payload = notes or {"mode": "trigger", "pending_recall": False, "notes": []}
+    notes_payload = notes or {"current": "", "updated_at_ms": 0, "has_content": False, "history": []}
     return f"""
 (() => {{
   const __cfg = {json.dumps(cfg)};
@@ -735,8 +769,10 @@ def build_mock_script(cfg: dict, state: dict, notes: dict | None = None) -> str:
         if (cmd === "get_config") return __cfg;
         if (cmd === "get_state") return __state;
         if (cmd === "get_notes") return __notes;
-        if (cmd === "set_note_mode") return {{ ...__notes, mode: args?.mode || "compose" }};
-        if (cmd === "save_parked_note") return __notes;
+        if (cmd === "toggle_note") return __notes;
+        if (cmd === "update_note") return {{ ...__notes, current: args?.text ?? __notes.current, has_content: Boolean((args?.text ?? __notes.current).trim()) }};
+        if (cmd === "clear_note") return {{ ...__notes, current: "", has_content: false }};
+        if (cmd === "restore_note_history") return {{ ...__notes, current: (__notes.history[args?.index || 0]?.text) || "", has_content: true }};
         return __state;
       }},
     }},

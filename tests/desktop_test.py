@@ -113,11 +113,16 @@ def seconds(phase):
 
 def exercise():
     overlay = "1280x960"
-    popup = "224x248"
+    popup = "224x284"
     pill = "196x50"
+    note = "304x212"
     wait(lambda: seconds("Work"), "initial work countdown")
     click("Settings")
     wait(lambda: windows().get("420x768"), "settings")
+    click("Note •")
+    wait(lambda: windows().get(note), "tray note open")
+    click("Note •")
+    wait(lambda: note not in windows(), "tray note toggle close")
     for _ in range(3):
         before = seconds("Work")
         wait(lambda: seconds("Work") < before, "timer tick")
@@ -141,7 +146,7 @@ def exercise():
     wait(lambda: seconds("Break") and seconds("Break") <= 56, "continued break countdown")
     assert windows()[overlay] == first
     items = layout()
-    assert all(not items[name][1].get("enabled", True) for name in ("Pause", "Skip", "Reset"))
+    assert all(not items[name][1].get("enabled", True) for name in ("Pause", "Skip", "Reset", "Note •"))
     wait(lambda: layout()["Pause"][1].get("enabled", True), "cooldown expiry", 25)
     click("Pause")
     wait(lambda: windows().get(pill) and overlay not in windows(), "paused badge")
@@ -150,7 +155,9 @@ def exercise():
     wait(lambda: windows().get(overlay) and pill not in windows(), "resumed overlay")
     wait(lambda: seconds("Break") in (paused, paused - 1), "preserved break time")
     click("Skip")
-    wait(lambda: seconds("Work") and overlay not in windows(), "end break")
+    wait(lambda: seconds("Work") and overlay not in windows() and windows().get(note), "end break auto-pops persistent note")
+    click("Note •")
+    wait(lambda: note not in windows(), "dismiss post-break note via tray toggle")
     click("Skip")
     wait(lambda: seconds("Break") and windows().get(overlay), "skip into break")
     wait(lambda: layout()["Reset"][1].get("enabled", True), "second cooldown", 25)
@@ -204,6 +211,11 @@ def main():
         (config / "config.json").write_text(json.dumps({
             "autostart": False, "locale": "en", "work_minutes": 1, "break_minutes": 1,
             "pre_break_notify_enabled": False, "chime_enabled": False,
+        }))
+        (config / "notes.json").write_text(json.dumps({
+            "current": "Keep debugging persistent scratchpad",
+            "updated_at_ms": 1735451940000,
+            "history": [],
         }))
         env = dict(os.environ, GDK_BACKEND="x11", XDG_SESSION_TYPE="x11", GSETTINGS_BACKEND="memory")
         env.pop("WAYLAND_DISPLAY", None)

@@ -42,9 +42,11 @@
   "microBreak": "10m vista",
   "breathGuide": "Respirar",
   "parkNote": "Nota",
-  "parkTitle": "Guardar idea",
+  "parkTitle": "Nota",
   "parkPlaceholder": "Anota tu siguiente paso…",
   "holdingBreak": "Pausa en espera",
-  "lastThought": "Última nota",
-  "copy": "Copiar"
+  "copy": "Copiar",
+  "clear": "Borrar",
+  "recentNotes": "Recientes",
+  "done": "Listo"
 }

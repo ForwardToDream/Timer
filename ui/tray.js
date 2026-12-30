@@ -15,6 +15,8 @@
   const trayBreakBtn = document.getElementById("trayBreakBtn");
   const traySkipBtn = document.getElementById("traySkipBtn");
   const trayResetBtn = document.getElementById("trayResetBtn");
+  const trayNoteBtn = document.getElementById("trayNoteBtn");
+  const trayNoteDot = document.getElementById("trayNoteDot");
   const traySettingsBtn = document.getElementById("traySettingsBtn");
   const trayQuitBtn = document.getElementById("trayQuitBtn");
 
@@ -87,6 +89,21 @@
       traySkipBtn.disabled = actionLocked;
       trayResetBtn.disabled = actionLocked;
     }
+
+    const noteDisabled = snap.phase === "breaking" && !snap.paused;
+    if (dirty.changed("noteDisabled", noteDisabled)) {
+      trayNoteBtn.disabled = noteDisabled;
+    }
+    const hasNote = Boolean(snap.has_note);
+    if (dirty.changed("hasNote", hasNote)) {
+      trayNoteBtn.classList.toggle("has-note", hasNote);
+      trayNoteDot.classList.toggle("hidden", !hasNote);
+    }
+    const noteOpen = Boolean(snap.note_open);
+    if (dirty.changed("noteOpen", noteOpen)) {
+      trayNoteBtn.classList.toggle("active", noteOpen);
+      trayNoteBtn.setAttribute("aria-pressed", noteOpen ? "true" : "false");
+    }
   }
 
   let actionPending = false;
@@ -110,6 +127,7 @@
   trayBreakBtn.addEventListener("click", () => runAndClose("start_break_now"));
   traySkipBtn.addEventListener("click", () => runAndClose("skip_phase", { force: false }));
   trayResetBtn.addEventListener("click", () => runAndClose("reset_cycle"));
+  trayNoteBtn.addEventListener("click", () => runAndClose("toggle_note", { holdBreak: false }));
   traySettingsBtn.addEventListener("click", () => runAndClose("open_settings"));
   trayQuitBtn.addEventListener("click", () => invoke("quit_app").catch(() => {}));
 

@@ -42,9 +42,11 @@
   "microBreak": "10分遠望",
   "breathGuide": "呼吸ガイド",
   "parkNote": "メモ",
-  "parkTitle": "思考メモ",
+  "parkTitle": "メモ",
   "parkPlaceholder": "次の作業をメモ…",
   "holdingBreak": "休憩待機中",
-  "lastThought": "前回のメモ",
-  "copy": "コピー"
+  "copy": "コピー",
+  "clear": "クリア",
+  "recentNotes": "履歴",
+  "done": "完了"
 }

@@ -172,6 +172,24 @@ body.orb-page {
   flex-shrink: 0;
 }
 
+.orb-note-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px var(--accent-soft);
+  flex-shrink: 0;
+}
+
+.orb-note-btn.has-note {
+  border-color: var(--accent);
+}
+
+.orb-note-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .orb-note-btn:hover {
   filter: brightness(1.04);
 }

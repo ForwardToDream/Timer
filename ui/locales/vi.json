@@ -42,9 +42,11 @@
   "microBreak": "10p nhìn xa",
   "breathGuide": "Hít thở",
   "parkNote": "Ghi chú",
-  "parkTitle": "Lưu ý tưởng",
+  "parkTitle": "Ghi chú",
   "parkPlaceholder": "Ghi nhanh bước tiếp theo…",
   "holdingBreak": "Đang chờ nghỉ",
-  "lastThought": "Ghi chú trước",
-  "copy": "Sao chép"
+  "copy": "Sao chép",
+  "clear": "Xóa",
+  "recentNotes": "Gần đây",
+  "done": "Xong"
 }

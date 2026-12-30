@@ -1,4 +1,4 @@
-/* ==================== Thought Parking Window (Compose / Recall) ==================== */
+/* ==================== Persistent Scratchpad Window ==================== */
 html.note-page,
 body.note-page {
   width: 100vw;
@@ -14,7 +14,7 @@ body.note-page {
   width: 100%;
   height: 100%;
   max-width: 300px;
-  max-height: 206px;
+  max-height: 208px;
   border-radius: 15px;
   border: 1px solid var(--glass-border);
   background: var(--glass-pill-bg);
@@ -30,13 +30,20 @@ body.note-page {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   cursor: grab;
 }
 
 .note-header:active {
   cursor: grabbing;
+}
+
+.note-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .note-title {
@@ -47,12 +54,17 @@ body.note-page {
   font-weight: 600;
   color: var(--text-secondary);
   pointer-events: none;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .note-title svg {
   width: 13px;
   height: 13px;
   color: var(--accent);
+  flex-shrink: 0;
 }
 
 .hold-badge {
@@ -66,6 +78,7 @@ body.note-page {
   background: var(--pause-soft);
   color: var(--pause);
   pointer-events: none;
+  white-space: nowrap;
 }
 
 .hold-badge.waiting {
@@ -75,6 +88,7 @@ body.note-page {
 .hold-badge svg {
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
 }
 
 .note-textarea {
@@ -91,6 +105,12 @@ body.note-page {
   line-height: 1.48;
   caret-color: var(--accent);
   user-select: text;
+  scrollbar-width: none;
+}
+
+.note-textarea::-webkit-scrollbar,
+.note-history::-webkit-scrollbar {
+  display: none;
 }
 
 .note-textarea::placeholder {
@@ -101,9 +121,17 @@ body.note-page {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding-top: 7px;
   border-top: 1px solid var(--border-subtle);
   flex-shrink: 0;
+}
+
+.note-footer-right,
+.note-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .note-shortcut {
@@ -112,10 +140,31 @@ body.note-page {
   opacity: 0.78;
 }
 
-.note-actions {
+.note-saved-hint {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.note-saved-hint.visible {
+  opacity: 0.85;
+}
+
+.note-saved-hint svg {
+  width: 11.5px;
+  height: 11.5px;
+}
+
+.note-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .note-icon-btn {
@@ -129,7 +178,7 @@ body.note-page {
   place-items: center;
   cursor: pointer;
   pointer-events: auto;
-  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
 }
 
 .note-icon-btn svg {
@@ -137,13 +186,23 @@ body.note-page {
   height: 13.5px;
 }
 
-.note-icon-btn:hover {
+.note-icon-btn:hover:not(:disabled) {
   background: var(--bg-control);
   color: var(--text-primary);
 }
 
-.note-icon-btn:active {
+.note-icon-btn.danger:hover:not(:disabled) {
+  background: var(--pause-soft);
+  color: var(--pause);
+}
+
+.note-icon-btn:active:not(:disabled) {
   transform: scale(0.92);
+}
+
+.note-icon-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
 }
 
 .note-icon-btn.primary {
@@ -151,8 +210,10 @@ body.note-page {
   color: var(--accent-ink);
 }
 
-.note-icon-btn.primary:hover {
+.note-icon-btn.primary:hover:not(:disabled) {
   filter: brightness(1.06);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 .note-icon-btn.active {
@@ -160,34 +221,15 @@ body.note-page {
   color: var(--accent);
 }
 
-.note-recall-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-primary);
-  white-space: pre-wrap;
-  word-break: break-word;
-  user-select: text;
-  padding: 2px 0;
-}
-
-.note-recall-body::-webkit-scrollbar,
-.note-history::-webkit-scrollbar {
-  display: none;
-}
-
 .note-history {
-  max-height: 82px;
+  max-height: 76px;
   overflow-y: auto;
   scrollbar-width: none;
   border-top: 1px solid var(--border-subtle);
-  padding-top: 6px;
+  padding-top: 5px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
