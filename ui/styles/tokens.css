@@ -13,7 +13,7 @@
   --bg-glass-strong: rgba(251, 250, 246, 0.88);
   --bg-popover: #fcfbf7;
   --glass-frosted: rgba(250, 248, 242, 0.68);
-  --glass-pill-bg: rgba(250, 248, 242, 0.86);
+  --glass-pill-bg: #fcfbf7;
   --glass-border: rgba(38, 46, 40, 0.14);
   --glass-shadow: 0 8px 24px rgba(32, 34, 28, 0.11), inset 0 1px 1px rgba(255, 255, 255, 0.82);
 
@@ -66,7 +66,7 @@
   --bg-glass-strong: rgba(30, 35, 30, 0.88);
   --bg-popover: #1e221e;
   --glass-frosted: rgba(22, 26, 24, 0.64);
-  --glass-pill-bg: rgba(22, 26, 24, 0.82);
+  --glass-pill-bg: #1e221e;
   --glass-border: rgba(224, 236, 228, 0.16);
   --glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 1px rgba(255, 255, 255, 0.13);
 

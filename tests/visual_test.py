@@ -91,7 +91,7 @@ SCENARIOS = [
   document.getElementById('testChimeBtn').click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'play_chime')) return 'testChimeBtn did not invoke play_chime';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn || !updBtn.textContent.includes('v0.3.7')) return 'updateBtn missing version label';
+  if (!updBtn || !updBtn.textContent.includes('v0.3.8')) return 'updateBtn missing version label';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'check_for_updates')) return 'updateBtn did not invoke check_for_updates';
   // Interactive check: custom close button & break now button
@@ -171,16 +171,16 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
-            "update_available": "0.3.8",
+            "update_available": "0.3.9",
             "cycles_completed": 5,
         },
         "update": {
-            "current_version": "0.3.7",
+            "current_version": "0.3.8",
             "stage": "available",
-            "latest_version": "0.3.8",
-            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.8",
-            "asset_name": "RestPulse_0.3.8_amd64.deb",
-            "asset_url": "https://example.invalid/RestPulse_0.3.8_amd64.deb",
+            "latest_version": "0.3.9",
+            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.9",
+            "asset_name": "RestPulse_0.3.9_amd64.deb",
+            "asset_url": "https://example.invalid/RestPulse_0.3.9_amd64.deb",
             "asset_size": 2900000,
             "asset_sha256": None,
             "downloaded_bytes": 0,
@@ -196,7 +196,7 @@ SCENARIOS = [
   if (document.documentElement.getAttribute('data-theme') !== 'dark') return 'expected dark theme';
   if (!document.getElementById('strictModeSwitch').checked) return 'strict switch should be checked';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.8')) return 'expected available v0.3.8 badge';
+  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.9')) return 'expected available v0.3.9 badge';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'install_update')) return 'available updateBtn did not invoke install_update';
   return 'OK';
@@ -703,6 +703,8 @@ SCENARIOS = [
 (() => {
   if (document.getElementById('trayTime').textContent !== '03:36') return 'trayTime mismatch';
   if (document.getElementById('trayPhaseLabel').textContent !== 'Work') return 'trayPhaseLabel mismatch';
+  const cardBg = getComputedStyle(document.getElementById('trayCard')).backgroundColor;
+  if (cardBg.startsWith('rgba(')) return 'trayCard surface should be opaque, got ' + cardBg;
   const noteBtn = document.getElementById('trayNoteBtn');
   if (!noteBtn || noteBtn.disabled) return 'trayNoteBtn should be enabled during work';
   if (document.getElementById('trayNoteDot').classList.contains('hidden')) return 'trayNoteDot should be visible when has_note is true';
@@ -783,7 +785,7 @@ def start_ui_server():
 def build_mock_script(cfg: dict, state: dict, notes: dict | None = None, update: dict | None = None) -> str:
     notes_payload = notes or {"current": "", "updated_at_ms": 0, "has_content": False, "history": []}
     update_payload = update or {
-        "current_version": "0.3.7",
+        "current_version": "0.3.8",
         "stage": "idle",
         "latest_version": None,
         "release_url": "https://github.com/Sightward/Timer/releases/latest",

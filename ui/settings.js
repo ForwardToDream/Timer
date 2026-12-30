@@ -104,7 +104,7 @@
     if (!upd || !updateBtn) return;
     latestUpdate = upd;
     const t = (k) => I18n.t(activeLocale, k);
-    const cur = upd.current_version || "0.3.7";
+    const cur = upd.current_version || "0.3.8";
     const stage = upd.stage || "idle";
 
     updateBtn.classList.remove("available", "busy", "up-to-date", "error");

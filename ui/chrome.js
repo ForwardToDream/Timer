@@ -112,7 +112,7 @@
     root.setProperty("--bg-card", rgbStr(cardCol));
     root.setProperty("--bg-popover", rgbStr(popCol));
     root.setProperty("--glass-frosted", rgbaStr(frostCol, isDark ? 0.64 : 0.68));
-    root.setProperty("--glass-pill-bg", rgbaStr(frostCol, isDark ? 0.80 : 0.84));
+    root.setProperty("--glass-pill-bg", rgbStr(popCol));
     root.setProperty(
       "--glass-border",
       isDark
