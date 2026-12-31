@@ -113,9 +113,9 @@ def seconds(phase):
 
 def exercise():
     overlay = "1280x960"
-    popup = "224x284"
-    pill = "196x50"
-    note = "304x212"
+    popup = "240x306"
+    pill = "216x70"
+    note = "320x228"
     wait(lambda: seconds("Work"), "initial work countdown")
     click("Settings")
     wait(lambda: windows().get("420x768"), "settings")
@@ -197,7 +197,7 @@ def exercise():
     print(f"TIMING tray prewarmed={tray_first_ms:.0f}ms warm={tray_warm_ms:.0f}ms", flush=True)
     assert tray_warm_ms < 400, f"warm tray open too slow: {tray_warm_ms:.0f}ms"
     time.sleep(0.6)
-    click_window(popup, 164, 88)
+    click_window(popup, 170, 94)
     wait(lambda: windows().get(overlay) and popup not in windows(), "popover break")
     wait(lambda: seconds("Break") and seconds("Break") <= 58, "live break timer")
     click("Settings")

@@ -1,4 +1,6 @@
-use crate::config::AppConfig;
+use crate::config::{
+    load_daily_cycles, local_date_key, save_daily_cycles_atomic, AppConfig, DailyCycles,
+};
 use crate::luminance::{AmbientSample, SampleRegion};
 use crate::notes::{load_notes, now_millis, save_notes_atomic, NoteStore, NotesSnapshot};
 use crate::timer::{SharedTimer, TimerEngine, TimerSnapshot};
@@ -45,6 +47,8 @@ pub struct AppState {
     timer: SharedTimer,
     config_path: PathBuf,
     notes_path: PathBuf,
+    cycles_path: PathBuf,
+    cycles_date: Mutex<String>,
     notes: Mutex<NoteStore>,
     note_open: AtomicBool,
     tray_menu_open: AtomicBool,
@@ -64,13 +68,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(
-        engine: TimerEngine,
+        mut engine: TimerEngine,
         config_path: PathBuf,
         exe_fingerprint: Option<ExeFingerprint>,
         needs_cache_clear: bool,
         current_version: &str,
     ) -> Self {
         let notes_path = config_path.with_file_name("notes.json");
+        let cycles_path = config_path.with_file_name("cycles.json");
+        let today = local_date_key();
+        let daily = load_daily_cycles(&cycles_path, &today);
+        engine.cycles_completed = daily.completed;
         let notes = load_notes(&notes_path);
         let install_target = detect_install_target();
         let initial_update = UpdateSnapshot::initial(current_version, &install_target);
@@ -87,6 +95,8 @@ impl AppState {
             timer: Arc::new(Mutex::new(engine)),
             config_path,
             notes_path,
+            cycles_path,
+            cycles_date: Mutex::new(daily.date),
             notes: Mutex::new(notes),
             note_open: AtomicBool::new(false),
             tray_menu_open: AtomicBool::new(false),
@@ -128,6 +138,32 @@ impl AppState {
     pub fn with_timer_mut<R>(&self, f: impl FnOnce(&mut TimerEngine) -> R) -> R {
         let mut guard = self.timer.lock().unwrap_or_else(|p| p.into_inner());
         f(&mut guard)
+    }
+
+    /// Roll over `cycles_completed` at local midnight and persist today's count when changed.
+    pub fn sync_daily_cycles(&self, force_save: bool) {
+        let today = local_date_key();
+        let mut date_guard = self.cycles_date.lock().unwrap_or_else(|p| p.into_inner());
+        let date_changed = *date_guard != today;
+        let completed = self.with_timer_mut(|engine| {
+            if date_changed {
+                engine.cycles_completed = 0;
+            }
+            engine.cycles_completed
+        });
+        if date_changed {
+            *date_guard = today.clone();
+        }
+        drop(date_guard);
+        if date_changed || force_save {
+            let _ = save_daily_cycles_atomic(
+                &self.cycles_path,
+                &DailyCycles {
+                    date: today,
+                    completed,
+                },
+            );
+        }
     }
 
     pub fn config(&self) -> AppConfig {

@@ -57,6 +57,8 @@ fn tick(app: &AppHandle, wall_gap_secs: u64) -> Result<(), String> {
         } else {
             state.with_timer_mut(|engine| engine.tick())
         };
+        let completed_break = outcome.phase_changed_to == Some(Phase::Working);
+        state.sync_daily_cycles(completed_break);
         let snap = state.snapshot();
         (slept, outcome, snap, previous)
     };

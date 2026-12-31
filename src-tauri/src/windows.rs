@@ -216,13 +216,22 @@ fn primary_display(app: &AppHandle) -> Option<DisplayMetrics> {
         .or_else(|| app.available_monitors().ok().and_then(|mut m| m.drain(..).next()))?;
     let pos = monitor.position();
     let size = monitor.size();
-    Some(DisplayMetrics::from_physical(
-        pos.x,
-        pos.y,
-        size.width,
-        size.height,
-        monitor.scale_factor(),
-    ))
+    let wa = monitor.work_area();
+    Some(
+        DisplayMetrics::from_physical(
+            pos.x,
+            pos.y,
+            size.width,
+            size.height,
+            monitor.scale_factor(),
+        )
+        .with_work_area(
+            wa.position.x,
+            wa.position.y,
+            wa.size.width,
+            wa.size.height,
+        ),
+    )
 }
 
 pub fn has_visible_windows(app: &AppHandle) -> bool {
@@ -456,6 +465,35 @@ pub fn close_break_overlays(app: &AppHandle) {
     }
 }
 
+fn configure_popup<'a, R: tauri::Runtime>(
+    mut builder: WebviewWindowBuilder<'a, R, AppHandle<R>>,
+    w: f64,
+    h: f64,
+    pos: Option<(f64, f64)>,
+    focused: bool,
+) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
+    builder = builder
+        .title("RestPulse")
+        .visible(false)
+        .inner_size(w, h)
+        .min_inner_size(w, h)
+        .max_inner_size(w, h)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .minimizable(false)
+        .maximizable(false)
+        .zoom_hotkeys_enabled(false)
+        .focused(focused);
+    if let Some((x, y)) = pos {
+        builder = builder.position(x, y);
+    }
+    builder
+}
+
 pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     let state = app.state::<AppState>();
     refresh_ambient_async(app, SampleRegion::TopRight);
@@ -479,26 +517,13 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
     // Compact corner widget (never maximized so desktop clicks are never blocked).
     // Built hidden so Linux GTK3 EWMH hints (type hint, skip taskbar/pager, keep above)
     // take effect before the window maps.
-    let mut builder = WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into()))
-        .title("RestPulse")
-        .visible(false)
-        .inner_size(w, h)
-        .min_inner_size(w, h)
-        .max_inner_size(w, h)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
-        .skip_taskbar(true)
-        .minimizable(false)
-        .maximizable(false)
-        .zoom_hotkeys_enabled(false)
-        .focused(false);
-
-    if let Some((x, y)) = pos {
-        builder = builder.position(x, y);
-    }
+    let builder = configure_popup(
+        WebviewWindowBuilder::new(app, "orb", WebviewUrl::App("orb.html".into())),
+        w,
+        h,
+        pos,
+        false,
+    );
 
     if let Ok(win) = builder.build() {
         // Notification type stays strictly off Ubuntu Dock & Alt-Tab, floats at top
@@ -519,10 +544,12 @@ pub fn open_ambient_orb(app: &AppHandle, with_note_trigger: bool) {
             false,
         );
 
-        // If the persistent scratchpad is currently open at top-right, slide it cleanly below the orb.
+        // If the persistent scratchpad is currently open and would overlap the orb, slide it below.
         if with_note_trigger && state.is_note_open() {
             if let Some(note_win) = app.get_webview_window("note") {
-                if let (_, _, Some((nx, ny))) = note_window_geometry(app, true) {
+                let saved = state.with_timer(|e| e.config.note_position);
+                if let (_, _, Some((nx, ny))) = note_window_geometry(app, true, saved) {
+                    LAST_NOTE_SHOW_MS.store(now_epoch_ms(), Ordering::SeqCst);
                     let _ = note_win.set_position(LogicalPosition::new(nx, ny));
                 }
             }
@@ -534,6 +561,40 @@ pub fn close_ambient_orb(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("orb") {
         let _ = win.destroy();
     }
+}
+
+fn schedule_drag_pos_save(
+    app: &AppHandle,
+    move_gen: &Arc<AtomicU64>,
+    next_pos: (i32, i32),
+    is_note: bool,
+) {
+    let gen = move_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let gen_ref = Arc::clone(move_gen);
+    let app_ref = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        if gen_ref.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let state = app_ref.state::<AppState>();
+        let cfg_path = state.config_path().clone();
+        let updated = state.with_timer_mut(|engine| {
+            let slot = if is_note {
+                &mut engine.config.note_position
+            } else {
+                &mut engine.config.pill_position
+            };
+            if *slot == Some(next_pos) {
+                return None;
+            }
+            *slot = Some(next_pos);
+            Some(engine.config.clone())
+        });
+        if let Some(cfg) = updated {
+            let _ = save_atomic(&cfg_path, &cfg);
+        }
+    });
 }
 
 pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
@@ -548,87 +609,47 @@ pub fn open_floating_pill(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let pill_w = 196.0;
-    let pill_h = 50.0;
-
-    let mut builder = WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into()))
-        .title("RestPulse")
-        .visible(false)
-        .inner_size(pill_w, pill_h)
-        .min_inner_size(pill_w, pill_h)
-        .max_inner_size(pill_w, pill_h)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
-        .skip_taskbar(true)
-        .maximizable(false)
-        .minimizable(false)
-        .zoom_hotkeys_enabled(false)
-        .focused(false);
-
+    let (pill_w, pill_h) = (216.0, 70.0);
     let mut initial_pos: Option<(i32, i32)> = None;
     let mut target_pos: Option<(f64, f64)> = None;
     if let Some(d) = primary_display(app) {
-        // Default to bottom-right corner; restore user-dragged position clamped to monitor bounds.
         let (x, y) = match saved_pos {
-            Some((sx, sy)) => d.clamp_pos(sx as f64, sy as f64, pill_w, pill_h, 8.0, 8.0),
-            None => d.bottom_right(pill_w, pill_h, 24.0, 68.0),
+            Some((sx, sy)) => d.clamp_pos(sx as f64, sy as f64, pill_w, pill_h, 4.0, 4.0),
+            None => d.bottom_right(pill_w, pill_h, 14.0, 56.0),
         };
         initial_pos = Some((x.round() as i32, y.round() as i32));
         target_pos = Some((x, y));
-        builder = builder.position(x, y);
     }
+
+    let builder = configure_popup(
+        WebviewWindowBuilder::new(app, "pill", WebviewUrl::App("pill.html".into())),
+        pill_w,
+        pill_h,
+        target_pos,
+        false,
+    );
 
     let win = builder.build().map_err(|err| err.to_string())?;
     close_ambient_orb(app);
-    {
-        sync_system_theme(app, &win);
-        show_and_pin_overlay(&win, OverlayKind::Utility, target_pos, false, None, false);
+    sync_system_theme(app, &win);
+    show_and_pin_overlay(&win, OverlayKind::Utility, target_pos, false, None, false);
 
-        // Debounced drag-position persistence: never write at 60Hz while dragging;
-        // persist once 600ms after the user finishes moving the pill.
-        let app_handle = app.clone();
-        let win_handle = win.clone();
-        let opened_at = Instant::now();
-        let move_gen = Arc::new(AtomicU64::new(0));
-
-        win.on_window_event(move |event| {
-            if let WindowEvent::Moved(phys_pos) = event {
-                if opened_at.elapsed() < Duration::from_millis(400) {
-                    return;
-                }
-                let scale = win_handle.scale_factor().unwrap_or(1.0);
-                let next_pos = physical_to_logical_point(phys_pos.x, phys_pos.y, scale);
-                if Some(next_pos) == initial_pos {
-                    return;
-                }
-
-                let gen = move_gen.fetch_add(1, Ordering::SeqCst) + 1;
-                let gen_ref = Arc::clone(&move_gen);
-                let app_ref = app_handle.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
-                    if gen_ref.load(Ordering::SeqCst) != gen {
-                        return;
-                    }
-                    let state = app_ref.state::<AppState>();
-                    let cfg_path = state.config_path().clone();
-                    let updated = state.with_timer_mut(|engine| {
-                        if engine.config.pill_position == Some(next_pos) {
-                            return None;
-                        }
-                        engine.config.pill_position = Some(next_pos);
-                        Some(engine.config.clone())
-                    });
-                    if let Some(cfg) = updated {
-                        let _ = save_atomic(&cfg_path, &cfg);
-                    }
-                });
+    let app_handle = app.clone();
+    let win_handle = win.clone();
+    let opened_at = Instant::now();
+    let move_gen = Arc::new(AtomicU64::new(0));
+    win.on_window_event(move |event| {
+        if let WindowEvent::Moved(phys_pos) = event {
+            if opened_at.elapsed() < Duration::from_millis(400) {
+                return;
             }
-        });
-    }
+            let scale = win_handle.scale_factor().unwrap_or(1.0);
+            let next_pos = physical_to_logical_point(phys_pos.x, phys_pos.y, scale);
+            if Some(next_pos) != initial_pos {
+                schedule_drag_pos_save(&app_handle, &move_gen, next_pos, false);
+            }
+        }
+    });
     Ok(())
 }
 
@@ -638,10 +659,31 @@ pub fn close_floating_pill(app: &AppHandle) {
     }
 }
 
-fn note_window_geometry(app: &AppHandle, below_orb: bool) -> (f64, f64, Option<(f64, f64)>) {
-    // Place cleanly beneath the 120x146 orb (y=44..190) when orb is visible, otherwise top-right.
-    let (w, h, top_offset) = (304.0, 212.0, if below_orb { 196.0 } else { 44.0 });
-    let pos = primary_display(app).map(|d| d.top_right(w, 20.0, top_offset));
+static LAST_NOTE_SHOW_MS: AtomicU64 = AtomicU64::new(0);
+
+fn note_window_geometry(
+    app: &AppHandle,
+    below_orb: bool,
+    saved_pos: Option<(i32, i32)>,
+) -> (f64, f64, Option<(f64, f64)>) {
+    // 300x208 card + 8/10/12px shadow breathing room = 320x228 window.
+    let (w, h) = (320.0, 228.0);
+    let pos = primary_display(app).map(|d| {
+        if let Some((sx, sy)) = saved_pos {
+            let (cx, cy) = d.clamp_pos(sx as f64, sy as f64, w, h, 4.0, 4.0);
+            if below_orb {
+                // Only dodge below the 120x146 orb (top-right) if the saved position overlaps it.
+                let (ox, oy) = d.top_right(120.0, 20.0, 44.0);
+                let overlaps = cx < ox + 120.0 && cx + w > ox && cy < oy + 146.0 && cy + h > oy;
+                if !overlaps {
+                    return (cx, cy);
+                }
+            } else {
+                return (cx, cy);
+            }
+        }
+        d.top_right(w, 10.0, if below_orb { 190.0 } else { 36.0 })
+    });
     (w, h, pos)
 }
 
@@ -667,7 +709,9 @@ pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
     refresh_ambient_async(app, SampleRegion::TopRight);
 
     let below_orb = app.get_webview_window("orb").is_some();
-    let (w, h, pos) = note_window_geometry(app, below_orb);
+    let saved_pos = state.with_timer(|e| e.config.note_position);
+    let (w, h, pos) = note_window_geometry(app, below_orb, saved_pos);
+    LAST_NOTE_SHOW_MS.store(now_epoch_ms(), Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window("note") {
         let _ = win.emit("timer:tick", state.snapshot());
@@ -676,33 +720,32 @@ pub fn open_note_window(app: &AppHandle, wants_focus: bool) {
         return;
     }
 
-    let mut builder = WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into()))
-        .title("RestPulse")
-        .visible(false)
-        .inner_size(w, h)
-        .min_inner_size(w, h)
-        .max_inner_size(w, h)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
-        .skip_taskbar(true)
-        .minimizable(false)
-        .maximizable(false)
-        .zoom_hotkeys_enabled(false)
-        .focused(wants_focus);
-
-    if let Some((x, y)) = pos {
-        builder = builder.position(x, y);
-    }
+    let builder = configure_popup(
+        WebviewWindowBuilder::new(app, "note", WebviewUrl::App("note.html".into())),
+        w,
+        h,
+        pos,
+        wants_focus,
+    );
 
     if let Ok(win) = builder.build() {
         sync_system_theme(app, &win);
         show_and_pin_overlay(&win, OverlayKind::Utility, pos, false, None, wants_focus);
-        // Hide for instant reuse on close requests, while still releasing break_hold.
         let app_handle = app.clone();
+        let win_handle = win.clone();
+        let move_gen = Arc::new(AtomicU64::new(0));
         win.on_window_event(move |event| match event {
+            WindowEvent::Moved(phys_pos) => {
+                let shown_ms = LAST_NOTE_SHOW_MS.load(Ordering::SeqCst);
+                if !app_handle.state::<AppState>().is_note_open()
+                    || now_epoch_ms().saturating_sub(shown_ms) < 400
+                {
+                    return;
+                }
+                let scale = win_handle.scale_factor().unwrap_or(1.0);
+                let next_pos = physical_to_logical_point(phys_pos.x, phys_pos.y, scale);
+                schedule_drag_pos_save(&app_handle, &move_gen, next_pos, true);
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 if app_handle.state::<AppState>().is_quitting() {
                     return;
@@ -746,33 +789,21 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
+const TRAY_WIN_W: f64 = 240.0;
+const TRAY_WIN_H: f64 = 306.0;
+
 fn build_tray_menu_window(
     app: &AppHandle,
     pos: Option<(f64, f64)>,
     focused: bool,
 ) -> Option<tauri::WebviewWindow> {
-    let (w, h) = (224.0, 284.0);
-    let mut builder =
-        WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("tray.html".into()))
-            .title("RestPulse")
-            .visible(false)
-            .inner_size(w, h)
-            .min_inner_size(w, h)
-            .max_inner_size(w, h)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .always_on_top(true)
-            .visible_on_all_workspaces(true)
-            .skip_taskbar(true)
-            .minimizable(false)
-            .maximizable(false)
-            .zoom_hotkeys_enabled(false)
-            .focused(focused);
-
-    if let Some((x, y)) = pos {
-        builder = builder.position(x, y);
-    }
+    let builder = configure_popup(
+        WebviewWindowBuilder::new(app, "tray-menu", WebviewUrl::App("tray.html".into())),
+        TRAY_WIN_W,
+        TRAY_WIN_H,
+        pos,
+        focused,
+    );
 
     let win = builder.build().ok()?;
     apply_overlay_hints(&win, OverlayKind::Utility, true);
@@ -809,7 +840,7 @@ pub fn prewarm_tray_menu(app: &AppHandle) {
     if state.is_quitting() || app.get_webview_window("tray-menu").is_some() {
         return;
     }
-    let pos = primary_display(app).map(|d| d.anchor_popover(None, 224.0, 284.0).0);
+    let pos = primary_display(app).map(|d| d.anchor_popover(None, TRAY_WIN_W, TRAY_WIN_H).0);
     let _ = build_tray_menu_window(app, pos, false);
 }
 
@@ -840,11 +871,10 @@ pub fn toggle_tray_menu(app: &AppHandle, anchor: Option<(f64, f64, bool)>) {
         return;
     }
 
-    let (w, h) = (224.0, 284.0);
     let mut region = SampleRegion::TopRight;
 
     let pos = primary_display(app).map(|d| {
-        let (p, is_top) = d.anchor_popover(anchor, w, h);
+        let (p, is_top) = d.anchor_popover(anchor, TRAY_WIN_W, TRAY_WIN_H);
         region = if is_top {
             SampleRegion::TopRight
         } else {

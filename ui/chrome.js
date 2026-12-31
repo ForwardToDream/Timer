@@ -122,8 +122,8 @@
     root.setProperty(
       "--glass-shadow",
       isDark
-        ? "0 10px 28px rgba(0, 0, 0, 0.38), inset 0 1px 1px rgba(255, 255, 255, 0.13)"
-        : "0 8px 24px rgba(32, 34, 28, 0.11), inset 0 1px 1px rgba(255, 255, 255, 0.82)"
+        ? "0 5px 14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.24), inset 0 1px 1px rgba(255, 255, 255, 0.12)"
+        : "0 4px 12px rgba(28, 30, 24, 0.12), 0 1px 3px rgba(28, 30, 24, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.82)"
     );
 
     // 2. Harmonized, high-clarity internal component palette (accent, text, orb light ribbon)

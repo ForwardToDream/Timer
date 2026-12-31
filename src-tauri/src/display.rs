@@ -11,6 +11,10 @@ pub struct DisplayMetrics {
     pub origin_y: f64,
     pub logical_w: f64,
     pub logical_h: f64,
+    pub work_x: f64,
+    pub work_y: f64,
+    pub work_w: f64,
+    pub work_h: f64,
     pub scale_factor: f64,
 }
 
@@ -24,13 +28,37 @@ impl DisplayMetrics {
         scale_factor: f64,
     ) -> Self {
         let scale = normalize_scale(scale_factor);
+        let origin_x = f64::from(phys_x) / scale;
+        let origin_y = f64::from(phys_y) / scale;
+        let logical_w = (f64::from(phys_w) / scale).max(1.0);
+        let logical_h = (f64::from(phys_h) / scale).max(1.0);
         Self {
-            origin_x: f64::from(phys_x) / scale,
-            origin_y: f64::from(phys_y) / scale,
-            logical_w: (f64::from(phys_w) / scale).max(1.0),
-            logical_h: (f64::from(phys_h) / scale).max(1.0),
+            origin_x,
+            origin_y,
+            logical_w,
+            logical_h,
+            work_x: origin_x,
+            work_y: origin_y,
+            work_w: logical_w,
+            work_h: logical_h,
             scale_factor: scale,
         }
+    }
+
+    /// Apply OS work-area bounds (excluding taskbars, docks, and top menu bars).
+    pub fn with_work_area(mut self, phys_x: i32, phys_y: i32, phys_w: u32, phys_h: u32) -> Self {
+        let scale = self.scale_factor;
+        let wx = f64::from(phys_x) / scale;
+        let wy = f64::from(phys_y) / scale;
+        let ww = f64::from(phys_w) / scale;
+        let wh = f64::from(phys_h) / scale;
+        if ww >= 100.0 && wh >= 100.0 {
+            self.work_x = wx;
+            self.work_y = wy;
+            self.work_w = ww;
+            self.work_h = wh;
+        }
+        self
     }
 
     /// Exact logical rectangle covering the primary display.
@@ -84,13 +112,18 @@ impl DisplayMetrics {
     }
 
     /// Position a popover near an optional tray click anchor (physical or logical),
-    /// returning `((x, y), is_top_half)`.
+    /// staying strictly clear of the OS taskbar/menu bar work area.
     pub fn anchor_popover(
         &self,
         anchor: Option<(f64, f64, bool)>,
         width: f64,
         height: f64,
     ) -> ((f64, f64), bool) {
+        let min_x = self.work_x + 4.0;
+        let max_x = (self.work_x + self.work_w - width - 4.0).max(min_x);
+        let min_y = self.work_y + 4.0;
+        let max_y = (self.work_y + self.work_h - height - 4.0).max(min_y);
+
         match anchor {
             Some((ax, ay, is_physical)) => {
                 let lx = if is_physical {
@@ -105,12 +138,17 @@ impl DisplayMetrics {
                 };
                 let is_top = ly < self.origin_y + self.logical_h * 0.5;
                 let raw_x = lx - width * 0.5;
-                let raw_y = if is_top { ly + 6.0 } else { ly - height - 8.0 };
-                (self.clamp_pos(raw_x, raw_y, width, height, 8.0, 8.0), is_top)
+                let raw_y = if is_top {
+                    (ly + 4.0).max(min_y)
+                } else {
+                    (ly - height - 6.0).min(max_y)
+                };
+                ((raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y)), is_top)
             }
             None => {
-                let (x, y) = self.top_right(width, 16.0, 40.0);
-                (self.clamp_pos(x, y, width, height, 8.0, 8.0), true)
+                let x = (self.work_x + self.work_w - width - 6.0).clamp(min_x, max_x);
+                let y = (self.work_y + 8.0).clamp(min_y, max_y);
+                ((x, y), true)
             }
         }
     }
@@ -164,11 +202,14 @@ mod tests {
 
     #[test]
     fn anchors_tray_popover_for_physical_4k_bottom_taskbar() {
-        let d = DisplayMetrics::from_physical(0, 0, 3840, 2160, 2.0);
-        let ((x, y), is_top) = d.anchor_popover(Some((3600.0, 2120.0, true)), 224.0, 248.0);
+        // 4K 2x display (1920x1080 logical) with 48px Windows bottom taskbar (work_h = 1032)
+        let d = DisplayMetrics::from_physical(0, 0, 3840, 2160, 2.0)
+            .with_work_area(0, 0, 3840, 2064);
+        let ((x, y), is_top) = d.anchor_popover(Some((3600.0, 2120.0, true)), 240.0, 306.0);
         assert!(!is_top);
-        assert_eq!(x, 1920.0 - 224.0 - 8.0);
-        assert_eq!(y, 1060.0 - 248.0 - 8.0);
+        assert_eq!(x, 1920.0 - 240.0 - 4.0);
+        // Must stay strictly above the 48px taskbar (y + 306 <= 1032 - 4)
+        assert_eq!(y, 1032.0 - 306.0 - 4.0);
     }
 
     #[test]

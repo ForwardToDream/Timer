@@ -51,7 +51,7 @@ def exercise(pid, tray, mouse):
     def popup():
         t0 = time.perf_counter()
         mouse.click(*tray)
-        rect = wait(lambda: find(224, 284), "open tray menu")
+        rect = wait(lambda: find(240, 306), "open tray menu")
         print(f"  tray popup visible in {(time.perf_counter() - t0) * 1000:.0f}ms", flush=True)
         time.sleep(0.3)
         return rect
@@ -59,7 +59,7 @@ def exercise(pid, tray, mouse):
     def action(x, y):
         left, top, _, _ = popup()
         mouse.click(left + x, top + y)
-        wait(lambda: not find(224, 284), "dismiss menu")
+        wait(lambda: not find(240, 306), "dismiss menu")
         time.sleep(0.35)
 
     def overlay():
@@ -77,30 +77,30 @@ def exercise(pid, tray, mouse):
         time.sleep(1.2)
         second = capture()
         mouse.press("esc")
-        wait(lambda: not find(224, 284), "Escape")
+        wait(lambda: not find(240, 306), "Escape")
         time.sleep(0.35)
         return first.tobytes() != second.tobytes()
 
     if not countdown():
         raise AssertionError("Work countdown stalled")
-    action(60, 85)
+    action(70, 94)
     if countdown():
         raise AssertionError("Paused countdown changed")
-    action(60, 85)
+    action(70, 94)
     if not countdown():
         raise AssertionError("Resume failed")
-    action(164, 155)
-    for x, y in [(164, 85), (60, 155)] * 2:
+    action(172, 164)
+    for x, y in [(172, 94), (70, 164)] * 2:
         action(x, y)
         wait(overlay, "full-screen break")
         time.sleep(1)
         mouse.hotkey("ctrl", "shift", "alt", "e")
         wait(lambda: not overlay(), "emergency exit")
-    action(110, 208)
-    wait(lambda: find(304, 212), "note window open")
-    action(110, 208)
-    wait(lambda: not find(304, 212), "note window toggle close")
-    action(60, 252)
+    action(120, 218)
+    wait(lambda: find(320, 228), "note window open")
+    action(120, 218)
+    wait(lambda: not find(320, 228), "note window toggle close")
+    action(70, 266)
     wait(lambda: any(r[2] == 420 for r in windows(pid)), "settings")
     if not countdown():
         raise AssertionError("Timer stopped responding")

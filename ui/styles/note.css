@@ -7,7 +7,7 @@ body.note-page {
   background: transparent !important;
   display: grid;
   place-items: center;
-  padding: 2px;
+  padding: 8px 10px 12px;
 }
 
 .note-card {

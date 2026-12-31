@@ -91,7 +91,7 @@ SCENARIOS = [
   document.getElementById('testChimeBtn').click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'play_chime')) return 'testChimeBtn did not invoke play_chime';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn || !updBtn.textContent.includes('v0.3.8')) return 'updateBtn missing version label';
+  if (!updBtn || !updBtn.textContent.includes('v0.3.9')) return 'updateBtn missing version label';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'check_for_updates')) return 'updateBtn did not invoke check_for_updates';
   // Interactive check: custom close button & break now button
@@ -171,16 +171,16 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
-            "update_available": "0.3.9",
+            "update_available": "0.3.10",
             "cycles_completed": 5,
         },
         "update": {
-            "current_version": "0.3.8",
+            "current_version": "0.3.9",
             "stage": "available",
-            "latest_version": "0.3.9",
-            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.9",
-            "asset_name": "RestPulse_0.3.9_amd64.deb",
-            "asset_url": "https://example.invalid/RestPulse_0.3.9_amd64.deb",
+            "latest_version": "0.3.10",
+            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.10",
+            "asset_name": "RestPulse_0.3.10_amd64.deb",
+            "asset_url": "https://example.invalid/RestPulse_0.3.10_amd64.deb",
             "asset_size": 2900000,
             "asset_sha256": None,
             "downloaded_bytes": 0,
@@ -196,7 +196,7 @@ SCENARIOS = [
   if (document.documentElement.getAttribute('data-theme') !== 'dark') return 'expected dark theme';
   if (!document.getElementById('strictModeSwitch').checked) return 'strict switch should be checked';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.9')) return 'expected available v0.3.9 badge';
+  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.10')) return 'expected available v0.3.10 badge';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'install_update')) return 'available updateBtn did not invoke install_update';
   return 'OK';
@@ -535,8 +535,8 @@ SCENARIOS = [
     {
         "name": "note-prebreak",
         "file": "note.html",
-        "width": 304,
-        "height": 212,
+        "width": 320,
+        "height": 228,
         "config": {**BASE_CFG, "theme": "dark", "locale": "en"},
         "state": {
             "phase": "working",
@@ -583,8 +583,8 @@ SCENARIOS = [
     {
         "name": "note-working",
         "file": "note.html",
-        "width": 304,
-        "height": 212,
+        "width": 320,
+        "height": 228,
         "config": {**BASE_CFG, "theme": "light", "locale": "en"},
         "state": {
             "phase": "working",
@@ -638,8 +638,8 @@ SCENARIOS = [
     {
         "name": "pill-paused",
         "file": "pill.html",
-        "width": 196,
-        "height": 50,
+        "width": 216,
+        "height": 70,
         "config": {**BASE_CFG, "theme": "light", "locale": "en"},
         "state": {
             "phase": "breaking",
@@ -673,8 +673,8 @@ SCENARIOS = [
     {
         "name": "tray-light",
         "file": "tray.html",
-        "width": 224,
-        "height": 284,
+        "width": 240,
+        "height": 306,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en"},
         "state": {
             "phase": "working",
@@ -728,8 +728,8 @@ SCENARIOS = [
     {
         "name": "tray-dark-locked",
         "file": "tray.html",
-        "width": 224,
-        "height": 284,
+        "width": 240,
+        "height": 306,
         "config": {**BASE_CFG, "theme": "auto", "locale": "en", "strict_mode": True},
         "state": {
             "phase": "breaking",
@@ -785,7 +785,7 @@ def start_ui_server():
 def build_mock_script(cfg: dict, state: dict, notes: dict | None = None, update: dict | None = None) -> str:
     notes_payload = notes or {"current": "", "updated_at_ms": 0, "has_content": False, "history": []}
     update_payload = update or {
-        "current_version": "0.3.8",
+        "current_version": "0.3.9",
         "stage": "idle",
         "latest_version": None,
         "release_url": "https://github.com/Sightward/Timer/releases/latest",

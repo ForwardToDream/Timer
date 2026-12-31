@@ -105,6 +105,7 @@ pub fn skip_phase(app: &AppHandle, force: bool) -> Result<TimerSnapshot, String>
     match new_phase {
         Phase::Breaking => windows::show_break(app, previous)?,
         Phase::Working => {
+            state.sync_daily_cycles(true);
             windows::close_ambient_orb(app);
             windows::close_floating_pill(app);
             windows::close_break_overlays(app);
@@ -141,10 +142,16 @@ pub fn update_config(app: &AppHandle, config: AppConfig) -> Result<AppConfig, St
     let mut validated = config.validated();
     let state = app.state::<AppState>();
     let cfg_path = state.config_path().clone();
-    let (old_autostart, current_pill_pos) =
-        state.with_timer(|e| (e.config.autostart, e.config.pill_position));
-    // Settings UI does not edit pill_position; always preserve latest dragged position.
+    let (old_autostart, current_pill_pos, current_note_pos) = state.with_timer(|e| {
+        (
+            e.config.autostart,
+            e.config.pill_position,
+            e.config.note_position,
+        )
+    });
+    // Settings UI does not edit floating window positions; always preserve latest dragged coordinates.
     validated.pill_position = current_pill_pos;
+    validated.note_position = current_note_pos;
 
     save_atomic(&cfg_path, &validated)?;
 
