@@ -3,13 +3,14 @@ mod audio;
 mod config;
 mod display;
 mod i18n;
+pub mod installer;
 mod luminance;
 mod notes;
 mod theme;
 mod timer;
 mod tray_icon;
-mod updater;
-mod upgrade;
+pub mod updater;
+pub mod upgrade;
 
 // Layer 1 — Shared encapsulated state
 mod state;

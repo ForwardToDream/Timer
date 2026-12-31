@@ -251,9 +251,13 @@ jobs:
           RUSTFLAGS: ${{ matrix.platform == 'ubuntu-24.04' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
 
-      - name: Native Rust tests (when not pre-verified)
+      - name: Native Rust unit tests (when not pre-verified)
         if: matrix.verified != 'true' && runner.os != 'Linux'
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: OS-native updater E2E tests (when not pre-verified)
+        if: matrix.verified != 'true' && runner.os != 'Linux'
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test updater_e2e -- --nocapture
 
       - name: Windows desktop smoke tests (when not pre-verified)
         if: matrix.verified != 'true' && runner.os == 'Windows'

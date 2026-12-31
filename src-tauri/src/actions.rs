@@ -418,11 +418,14 @@ pub async fn install_update(app: AppHandle) -> Result<UpdateSnapshot, String> {
     let target = state.install_target();
     let current_exe = tauri::process::current_binary(&app.env()).ok();
     let pkg_for_install = dest.clone();
-    let install_res = tauri::async_runtime::spawn_blocking(move || {
+    let install_res = match tauri::async_runtime::spawn_blocking(move || {
         updater::install_downloaded_package(&pkg_for_install, &target, current_exe.as_deref())
     })
     .await
-    .map_err(|e| format!("installer task failed: {e}"))?;
+    {
+        Ok(res) => res,
+        Err(e) => Err(format!("installer task failed: {e}")),
+    };
 
     match install_res {
         Ok(InstallOutcome::RestartNow) => {

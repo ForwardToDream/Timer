@@ -6,13 +6,17 @@
 //! verifies GitHub's native `sha256:` asset digest while streaming to disk, and
 //! executes the matching platform upgrade path.
 
+use crate::installer::next_unique_suffix;
+pub use crate::installer::{
+    detect_install_target, install_downloaded_package, open_external_url, InstallOutcome,
+    InstallTarget,
+};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -21,28 +25,6 @@ pub const LATEST_RELEASE_API: &str =
 pub const RELEASES_PAGE_URL: &str =
     "https://github.com/Sightward/Timer/releases/latest";
 pub const AUTO_CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum InstallTarget {
-    WindowsNsis,
-    MacosDmg,
-    LinuxAppImage(PathBuf),
-    LinuxDeb,
-    LinuxRpm,
-    LinuxArch,
-    ExternalOnly,
-}
-
-impl InstallTarget {
-    pub fn can_auto_install(&self) -> bool {
-        !matches!(self, Self::ExternalOnly)
-    }
-
-    pub fn requires_elevation(&self) -> bool {
-        matches!(self, Self::LinuxDeb | Self::LinuxRpm | Self::LinuxArch)
-    }
-}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -127,14 +109,6 @@ pub enum FetchReleaseResult {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
-pub enum InstallOutcome {
-    RestartNow,
-    ExitForInstaller,
-    OpenedExternal,
-}
-
 fn ensure_crypto_provider() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
@@ -193,57 +167,6 @@ pub fn parse_sha256_digest(raw: Option<&str>) -> Option<String> {
         Some(hex.to_ascii_lowercase())
     } else {
         None
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn command_exists(bin: &str) -> bool {
-    std::env::var_os("PATH")
-        .map(|paths| std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file()))
-        .unwrap_or(false)
-}
-
-/// Detect the active OS/distro installation layout to pick the matching small package.
-pub fn detect_install_target() -> InstallTarget {
-    #[cfg(target_os = "windows")]
-    {
-        if cfg!(target_arch = "x86_64") {
-            return InstallTarget::WindowsNsis;
-        }
-        return InstallTarget::ExternalOnly;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        return InstallTarget::MacosDmg;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(appimage) = std::env::var("APPIMAGE") {
-            let trimmed = appimage.trim();
-            if !trimmed.is_empty() {
-                return InstallTarget::LinuxAppImage(PathBuf::from(trimmed));
-            }
-        }
-        if !cfg!(target_arch = "x86_64") || !command_exists("pkexec") {
-            return InstallTarget::ExternalOnly;
-        }
-        if command_exists("pacman") {
-            return InstallTarget::LinuxArch;
-        }
-        if command_exists("dpkg") {
-            return InstallTarget::LinuxDeb;
-        }
-        if command_exists("dnf") || command_exists("rpm") {
-            return InstallTarget::LinuxRpm;
-        }
-        InstallTarget::ExternalOnly
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        InstallTarget::ExternalOnly
     }
 }
 
@@ -422,16 +345,23 @@ where
     let mut last_emit = Instant::now();
     let mut stream = resp.bytes_stream();
 
+    let cleanup_failed_part = |tmp_path: &Path| {
+        let _ = fs::remove_file(tmp_path);
+        if let Some(parent) = dest.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+    };
+
     while let Some(item) = stream.next().await {
         let chunk = match item {
             Ok(c) => c,
             Err(e) => {
-                let _ = fs::remove_file(&tmp);
+                cleanup_failed_part(&tmp);
                 return Err(format!("download interrupted: {e}"));
             }
         };
         if let Err(e) = file.write_all(&chunk) {
-            let _ = fs::remove_file(&tmp);
+            cleanup_failed_part(&tmp);
             return Err(format!("write update file failed: {e}"));
         }
         hasher.update(&chunk);
@@ -449,7 +379,7 @@ where
     if let Some(expected) = expected_sha256 {
         let actual = hex_lower(&hasher.finalize());
         if actual != expected.to_ascii_lowercase() {
-            let _ = fs::remove_file(&tmp);
+            cleanup_failed_part(&tmp);
             return Err(format!("sha256 mismatch (expected {expected}, got {actual})"));
         }
     }
@@ -457,7 +387,7 @@ where
     if let Err(err) = fs::rename(&tmp, dest) {
         let _ = fs::remove_file(dest);
         if let Err(e2) = fs::rename(&tmp, dest) {
-            let _ = fs::remove_file(&tmp);
+            cleanup_failed_part(&tmp);
             return Err(format!("finalize update file failed ({err}; retry {e2})"));
         }
     }
@@ -480,229 +410,8 @@ pub fn temp_download_path(asset_name: &str) -> PathBuf {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     std::env::temp_dir()
-        .join(format!("restpulse-update-{stamp}"))
+        .join(format!("restpulse-update-{stamp}-{}", next_unique_suffix()))
         .join(safe_name)
-}
-
-/// Open an external HTTPS URL or local package file using the host OS default handler.
-pub fn open_external_url(url: &str) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("open url failed: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("open url failed: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(target_os = "linux")]
-    {
-        Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("open url failed: {e}"))?;
-        return Ok(());
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        let _ = url;
-        Err("unsupported OS".to_string())
-    }
-}
-
-/// Install a verified downloaded package according to `target`.
-pub fn install_downloaded_package(
-    pkg_path: &Path,
-    target: &InstallTarget,
-    current_exe: Option<&Path>,
-) -> Result<InstallOutcome, String> {
-    if !pkg_path.is_file() {
-        return Err("downloaded package missing".to_string());
-    }
-
-    match target {
-        InstallTarget::WindowsNsis => install_windows(pkg_path, current_exe),
-        InstallTarget::MacosDmg => install_macos(pkg_path, current_exe),
-        InstallTarget::LinuxAppImage(dest) => install_linux_appimage(pkg_path, dest),
-        InstallTarget::LinuxDeb => install_linux_pkg(pkg_path, "deb"),
-        InstallTarget::LinuxRpm => install_linux_pkg(pkg_path, "rpm"),
-        InstallTarget::LinuxArch => install_linux_pkg(pkg_path, "arch"),
-        InstallTarget::ExternalOnly => Err("automatic install unsupported on this target".into()),
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn install_windows(pkg_path: &Path, current_exe: Option<&Path>) -> Result<InstallOutcome, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let pkg = pkg_path.to_string_lossy();
-    let is_msi = pkg.to_ascii_lowercase().ends_with(".msi");
-    let relaunch = current_exe
-        .map(|p| format!(" & start \"\" \"{}\"", p.to_string_lossy()))
-        .unwrap_or_default();
-    let script = if is_msi {
-        format!("timeout /t 1 /nobreak >nul & msiexec /i \"{pkg}\" /passive{relaunch}")
-    } else {
-        format!("timeout /t 1 /nobreak >nul & start /wait \"\" \"{pkg}\" /S{relaunch}")
-    };
-
-    Command::new("cmd")
-        .args(["/C", &script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("launch Windows installer failed: {e}"))?;
-    Ok(InstallOutcome::ExitForInstaller)
-}
-
-#[cfg(not(target_os = "windows"))]
-fn install_windows(_pkg_path: &Path, _current_exe: Option<&Path>) -> Result<InstallOutcome, String> {
-    Err("Windows installer only available on Windows".into())
-}
-
-#[cfg(target_os = "macos")]
-fn install_macos(pkg_path: &Path, current_exe: Option<&Path>) -> Result<InstallOutcome, String> {
-    let app_bundle = current_exe
-        .and_then(|p| p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")))
-        .map(Path::to_path_buf);
-
-    if let Some(bundle_path) = app_bundle {
-        let mount_dir = pkg_path
-            .parent()
-            .unwrap_or_else(|| Path::new("/tmp"))
-            .join("mnt");
-        let _ = fs::create_dir_all(&mount_dir);
-        let attached = Command::new("hdiutil")
-            .args(["attach", "-nobrowse", "-quiet", "-mountpoint"])
-            .arg(&mount_dir)
-            .arg(pkg_path)
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-
-        if attached {
-            let found_app = fs::read_dir(&mount_dir)
-                .ok()
-                .and_then(|mut it| {
-                    it.find_map(|entry| {
-                        let path = entry.ok()?.path();
-                        if path.extension().is_some_and(|e| e == "app") {
-                            Some(path)
-                        } else {
-                            None
-                        }
-                    })
-                });
-            let copied = found_app
-                .as_ref()
-                .and_then(|src| {
-                    Command::new("ditto")
-                        .arg(src)
-                        .arg(&bundle_path)
-                        .status()
-                        .ok()
-                })
-                .map(|s| s.success())
-                .unwrap_or(false);
-            let _ = Command::new("hdiutil")
-                .args(["detach", "-quiet"])
-                .arg(&mount_dir)
-                .status();
-            let _ = fs::remove_file(pkg_path);
-            if copied {
-                return Ok(InstallOutcome::RestartNow);
-            }
-        }
-    }
-
-    Command::new("open")
-        .arg(pkg_path)
-        .spawn()
-        .map_err(|e| format!("open dmg failed: {e}"))?;
-    Ok(InstallOutcome::OpenedExternal)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn install_macos(_pkg_path: &Path, _current_exe: Option<&Path>) -> Result<InstallOutcome, String> {
-    Err("macOS installer only available on macOS".into())
-}
-
-#[cfg(target_os = "linux")]
-fn install_linux_appimage(pkg_path: &Path, dest: &Path) -> Result<InstallOutcome, String> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let mut perms = fs::metadata(pkg_path)
-        .map_err(|e| format!("stat AppImage failed: {e}"))?
-        .permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(pkg_path, perms).map_err(|e| format!("chmod AppImage failed: {e}"))?;
-
-    let sibling = dest.with_extension("AppImage.new");
-    fs::copy(pkg_path, &sibling).map_err(|e| format!("stage AppImage failed: {e}"))?;
-    let _ = fs::set_permissions(&sibling, fs::Permissions::from_mode(0o755));
-    fs::rename(&sibling, dest).map_err(|e| format!("replace AppImage failed: {e}"))?;
-    let _ = fs::remove_file(pkg_path);
-    Ok(InstallOutcome::RestartNow)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn install_linux_appimage(_pkg_path: &Path, _dest: &Path) -> Result<InstallOutcome, String> {
-    Err("AppImage installer only available on Linux".into())
-}
-
-#[cfg(target_os = "linux")]
-fn install_linux_pkg(pkg_path: &Path, kind: &str) -> Result<InstallOutcome, String> {
-    let abs = fs::canonicalize(pkg_path).unwrap_or_else(|_| pkg_path.to_path_buf());
-    let abs_str = abs.to_string_lossy().to_string();
-
-    let args: Vec<&str> = match kind {
-        "deb" => {
-            if command_exists("apt-get") {
-                vec!["apt-get", "install", "-y", &abs_str]
-            } else {
-                vec!["dpkg", "-i", &abs_str]
-            }
-        }
-        "rpm" => {
-            if command_exists("dnf") {
-                vec!["dnf", "install", "-y", &abs_str]
-            } else {
-                vec!["rpm", "-Uvh", &abs_str]
-            }
-        }
-        "arch" => vec!["pacman", "-U", "--noconfirm", &abs_str],
-        _ => return Err(format!("unknown Linux package kind: {kind}")),
-    };
-
-    let status = Command::new("pkexec")
-        .args(&args)
-        .status()
-        .map_err(|e| format!("pkexec launch failed: {e}"))?;
-
-    if status.success() {
-        let _ = fs::remove_file(&abs);
-        return Ok(InstallOutcome::RestartNow);
-    }
-
-    match status.code() {
-        Some(126) | Some(127) => Err("cancelled".to_string()),
-        code => Err(format!("installer exited with {code:?}")),
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn install_linux_pkg(_pkg_path: &Path, _kind: &str) -> Result<InstallOutcome, String> {
-    Err("Linux package installer only available on Linux".into())
 }
 
 #[cfg(test)]

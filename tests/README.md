@@ -10,7 +10,7 @@ Automated regression, architecture, i18n, visual, latency, and Rust test suite. 
 - **Performance & Rendering Guardrails** (`perf_test.py`) — Enforces frontend payload budgets, per-file line modularity caps, `ui/render-kit.js` adoption (no unthrottled raw `rAF`), zero overlay `backdrop-filter` / SVG `drop-shadow`, and release binary size cap.
 - **i18n & Hygiene** (`i18n_test.py`) — 15-locale key parity across `ui/locales/*.json`, `src-tauri/src/i18n.rs`, and `ui/i18n.js`; forbids native `<select>` / `title=` tooltips and enforces English-only source & docs.
 - **Visual, Latency & Behavioral DOM** (`visual_test.py`) — Headless WebKitGTK 4.1 (`xvfb-run`) renders all 15 UI states to gitignored `artifacts/visual/`, enforces load-latency budgets, and asserts layout bounds, tooltip positioning, controls, shortcuts, and IPC calls.
-- **Rust Unit & Hot-Path Perf Tests** (`cargo test --offline`) — Covers `config`, `i18n`, `luminance`, `notes`, `theme`, `timer`, `tray_icon`, plus tick & luminance micro-benchmarks.
+- **Rust Unit, Updater E2E & Hot-Path Perf Tests** (`cargo test --offline`) — Covers `config`, `i18n`, `installer`, `luminance`, `notes`, `theme`, `timer`, `tray_icon`, `updater`, `upgrade`, plus real-OS updater E2E tests (`src-tauri/tests/updater_e2e.rs`: Windows `.cmd` + mock `.exe` NSIS/PID/relaunch, macOS `hdiutil` `.dmg` / `.app.tar.gz` atomic `.app` swap & rollback, Linux AppImage swap) and tick/luminance micro-benchmarks.
 
 
 ## Desktop verification

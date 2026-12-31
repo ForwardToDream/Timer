@@ -10,12 +10,13 @@ Tauri v2 Rust backend structured as a strict unidirectional DAG (verified by `te
 | (zero Tauri imports) | `config.rs` | `AppConfig` schema, validation bounds, atomic JSON persistence |
 | | `display.rs` | Primary-display logical geometry, HiDPI scale normalization, window clamping |
 | | `i18n.rs` | Embedded 15-locale bundles (`ui/locales/*.json`), OS locale resolution |
+| | `installer.rs` | OS-native package installers (Windows `.cmd` launcher, macOS DMG/archive atomic bundle swap, Linux AppImage/`pkexec`) and URL opener |
 | | `luminance.rs` | Cross-platform ambient luminance & RGB tint sampler (`AmbientSample`) |
 | | `notes.rs` | Atomic `notes.json` persistent scratchpad store (active draft + 5-item cleared history) |
 | | `theme.rs` | Pure theme & backing RGBA resolver (driven by Tauri native `win.theme()`) |
 | | `timer.rs` | Deterministic work/break/cooldown/10m micro-break state machine (`TimerEngine`) |
 | | `tray_icon.rs` | Anti-aliased 64×64 RGBA countdown tray icon rasterizer (`TrayIconKey`) |
-| | `updater.rs` | Direct GitHub Releases checker, SHA-256 streaming downloader, and OS-native small-package installer |
+| | `updater.rs` | Direct GitHub Releases checker, semver/asset matcher, and SHA-256 streaming downloader |
 | | `upgrade.rs` | Executable replacement fingerprint & version-upgrade WebView cache marker |
 | **1 · State** | `state.rs` | Encapsulated `AppState`, config paths and FIFO action dispatch |
 | **2 · Adapters** | `windows.rs` | Frameless settings, fullscreen break overlay, compact orb, note, tray popover, and 196×50 pill windows |

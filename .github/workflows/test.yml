@@ -41,9 +41,12 @@ jobs:
         env:
           RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: cargo build --locked --manifest-path src-tauri/Cargo.toml
-      - name: Native Rust tests
+      - name: Native Rust unit tests
         if: runner.os != 'Linux'
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: OS-native updater E2E tests
+        if: runner.os != 'Linux'
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --test updater_e2e -- --nocapture
       - name: Windows desktop smoke tests
         if: runner.os == 'Windows'
         run: python tests/desktop_smoke_test.py
