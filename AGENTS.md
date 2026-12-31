@@ -45,5 +45,5 @@ Read these rules and applicable docs before every change to understand the archi
 ## Project-Specific
 
 1. UI minimalism: keep copy minimal, prefer icons over text, and avoid redundant decoration or long explanations.
-2. Cross-platform releases: minor/major milestones (`X.Y.0`) auto-release via CI on `main`; patch versions (`X.Y.Z`) release on demand via `workflow_dispatch`.
+2. Versioning & cross-platform releases: `src-tauri/Cargo.toml` is the single source of truth for the app version (omit `"version"` in `src-tauri/tauri.conf.json`, never hardcode versions in `ui/` or `tests/`, and sync `src-tauri/Cargo.lock` via `cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml`; enforced by `tests/arch_test.py`). Minor/major milestones (`X.Y.0`) auto-release via CI on `main`; patch versions (`X.Y.Z`) release on demand via `workflow_dispatch`.
 3. Rendering & performance: route continuous UI animations through `ui/render-kit.js` (capped FPS, low-res atmospheric buffers, pre-baked sprites, dirty-checked DOM/IPC); forbid dynamic `backdrop-filter`, SVG `drop-shadow`, and unthrottled `requestAnimationFrame`; guard new hot paths in `tests/perf_test.py` or Rust unit benchmarks.

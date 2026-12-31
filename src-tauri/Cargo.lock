@@ -2902,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "restpulse"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "futures-util",
  "gtk",

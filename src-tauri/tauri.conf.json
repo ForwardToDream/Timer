@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RestPulse",
-  "version": "0.3.10",
   "identifier": "com.restpulse.app",
   "build": {
     "frontendDist": "../ui"

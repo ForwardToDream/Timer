@@ -10,6 +10,7 @@ Enforces AGENTS.md architectural constraints mechanically on every test run:
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -218,12 +219,43 @@ def test_window_dispatch() -> None:
     print("OK  Async window commands and event permissions")
 
 
+def test_version_single_source_of_truth() -> None:
+    """Enforce src-tauri/Cargo.toml as the single app version source."""
+    cargo_toml = tomllib.loads((ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))
+    version = cargo_toml["package"]["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"invalid semver in src-tauri/Cargo.toml: {version}"
+
+    tauri_conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
+    assert "version" not in tauri_conf, (
+        "src-tauri/tauri.conf.json must omit 'version'; edit src-tauri/Cargo.toml only "
+        "(Tauri v2 inherits Cargo.toml version automatically)"
+    )
+
+    cargo_lock = tomllib.loads((ROOT / "src-tauri" / "Cargo.lock").read_text(encoding="utf-8"))
+    lock_versions = [p["version"] for p in cargo_lock.get("package", []) if p.get("name") == "restpulse"]
+    assert lock_versions == [version], (
+        f"src-tauri/Cargo.lock restpulse version {lock_versions} != Cargo.toml '{version}'; "
+        "run `cargo update --workspace --offline --manifest-path src-tauri/Cargo.toml` to sync"
+    )
+
+    settings_html = (UI_DIR / "settings.html").read_text(encoding="utf-8")
+    assert not re.search(r'id="updateLabel"[^>]*>[^<]*\d+\.\d+\.\d+', settings_html), (
+        "ui/settings.html must not hardcode the app version; runtime IPC populates #updateLabel"
+    )
+    settings_js = (UI_DIR / "settings.js").read_text(encoding="utf-8")
+    assert not re.search(r'current_version\s*\|\|\s*["\']\d+\.\d+\.\d+["\']', settings_js), (
+        "ui/settings.js must not hardcode a fallback app version"
+    )
+    print(f"OK  Single-source versioning (v{version} in Cargo.toml + Cargo.lock, 0 duplicates)")
+
+
 def main() -> int:
     test_rust_layered_dag()
     test_ipc_contract_parity()
     test_frontend_modularity_and_assets()
     test_window_compositor_safety()
     test_window_dispatch()
+    test_version_single_source_of_truth()
     return 0
 
 

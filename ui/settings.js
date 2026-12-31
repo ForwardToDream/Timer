@@ -104,7 +104,8 @@
     if (!upd || !updateBtn) return;
     latestUpdate = upd;
     const t = (k) => I18n.t(activeLocale, k);
-    const cur = upd.current_version || "0.3.10";
+    const cur = upd.current_version || "";
+    const curLabel = cur ? `v${cur}` : "";
     const stage = upd.stage || "idle";
 
     updateBtn.classList.remove("available", "busy", "up-to-date", "error");
@@ -117,7 +118,7 @@
       updateBtn.disabled = true;
       updateIcon.innerHTML = UPDATE_ICONS.refresh;
       updateIcon.classList.add("spin");
-      updateLabel.textContent = `v${cur}`;
+      updateLabel.textContent = curLabel;
       updateBtn.dataset.tip = t("checkingUpdates");
       updateBtn.setAttribute("aria-label", t("checkingUpdates"));
     } else if (stage === "available" && upd.latest_version) {
@@ -150,19 +151,19 @@
     } else if (stage === "up_to_date") {
       updateBtn.classList.add("up-to-date");
       updateIcon.innerHTML = UPDATE_ICONS.check;
-      updateLabel.textContent = `v${cur}`;
+      updateLabel.textContent = curLabel;
       updateBtn.dataset.tip = t("upToDate");
       updateBtn.setAttribute("aria-label", t("upToDate"));
     } else if (stage === "error") {
       updateBtn.classList.add("error");
       updateIcon.innerHTML = UPDATE_ICONS.alert;
-      updateLabel.textContent = `v${cur}`;
+      updateLabel.textContent = curLabel;
       const tip = upd.error ? `${t("updateFailed")}: ${upd.error}` : t("updateFailed");
       updateBtn.dataset.tip = tip;
       updateBtn.setAttribute("aria-label", tip);
     } else {
       updateIcon.innerHTML = UPDATE_ICONS.refresh;
-      updateLabel.textContent = `v${cur}`;
+      updateLabel.textContent = curLabel;
       updateBtn.dataset.tip = t("checkUpdates");
       updateBtn.setAttribute("aria-label", t("checkUpdates"));
     }

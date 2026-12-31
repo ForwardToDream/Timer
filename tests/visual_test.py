@@ -15,11 +15,16 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
 OUT_DIR = ROOT / "tests" / "artifacts" / "visual"
+
+APP_VERSION = tomllib.loads((ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+_V_PARTS = [int(p) for p in APP_VERSION.split(".")]
+NEXT_VERSION = f"{_V_PARTS[0]}.{_V_PARTS[1]}.{_V_PARTS[2] + 1}"
 
 # Re-exec inside xvfb-run when no X display is available.
 if not os.environ.get("DISPLAY") and not os.environ.get("_RP_XVFB"):
@@ -91,7 +96,7 @@ SCENARIOS = [
   document.getElementById('testChimeBtn').click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'play_chime')) return 'testChimeBtn did not invoke play_chime';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn || !updBtn.textContent.includes('v0.3.10')) return 'updateBtn missing version label';
+  if (!updBtn || !updBtn.textContent.includes('v""" + APP_VERSION + """')) return 'updateBtn missing version label';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'check_for_updates')) return 'updateBtn did not invoke check_for_updates';
   // Interactive check: custom close button & break now button
@@ -171,16 +176,16 @@ SCENARIOS = [
             "locale": "en",
             "custom_message": "",
             "is_preview": False,
-            "update_available": "0.3.11",
+            "update_available": NEXT_VERSION,
             "cycles_completed": 5,
         },
         "update": {
-            "current_version": "0.3.10",
+            "current_version": APP_VERSION,
             "stage": "available",
-            "latest_version": "0.3.11",
-            "release_url": "https://github.com/Sightward/Timer/releases/tag/v0.3.11",
-            "asset_name": "RestPulse_0.3.11_amd64.deb",
-            "asset_url": "https://example.invalid/RestPulse_0.3.11_amd64.deb",
+            "latest_version": NEXT_VERSION,
+            "release_url": f"https://github.com/Sightward/Timer/releases/tag/v{NEXT_VERSION}",
+            "asset_name": f"RestPulse_{NEXT_VERSION}_amd64.deb",
+            "asset_url": f"https://example.invalid/RestPulse_{NEXT_VERSION}_amd64.deb",
             "asset_size": 2900000,
             "asset_sha256": None,
             "downloaded_bytes": 0,
@@ -196,7 +201,7 @@ SCENARIOS = [
   if (document.documentElement.getAttribute('data-theme') !== 'dark') return 'expected dark theme';
   if (!document.getElementById('strictModeSwitch').checked) return 'strict switch should be checked';
   const updBtn = document.getElementById('updateBtn');
-  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v0.3.11')) return 'expected available v0.3.11 badge';
+  if (!updBtn.classList.contains('available') || !updBtn.textContent.includes('v""" + NEXT_VERSION + """')) return 'expected available next version badge';
   updBtn.click();
   if (!window.__TAURI_CALLS__.some(c => c.cmd === 'install_update')) return 'available updateBtn did not invoke install_update';
   return 'OK';
@@ -785,7 +790,7 @@ def start_ui_server():
 def build_mock_script(cfg: dict, state: dict, notes: dict | None = None, update: dict | None = None) -> str:
     notes_payload = notes or {"current": "", "updated_at_ms": 0, "has_content": False, "history": []}
     update_payload = update or {
-        "current_version": "0.3.10",
+        "current_version": APP_VERSION,
         "stage": "idle",
         "latest_version": None,
         "release_url": "https://github.com/Sightward/Timer/releases/latest",

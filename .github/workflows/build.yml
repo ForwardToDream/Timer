@@ -9,7 +9,7 @@ on:
     branches:
       - main
     paths:
-      - "src-tauri/tauri.conf.json"
+      - "src-tauri/Cargo.toml"
   workflow_dispatch:
     inputs:
       clean_caches:
@@ -45,7 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          VERSION=$(python3 -c 'import tomllib; print(tomllib.load(open("src-tauri/Cargo.toml", "rb"))["package"]["version"])')
           TAG="v${VERSION}"
 
           TAG_EXISTS=false
@@ -55,7 +55,7 @@ jobs:
 
           # On `push` to `main`:
           # 1. Only auto-release minor/major milestones (`X.Y.0`, patch == 0).
-          # 2. Skip if tag `v${VERSION}` already exists (non-release edit to tauri.conf.json).
+          # 2. Skip if tag `v${VERSION}` already exists (non-release edit to Cargo.toml).
           # Manual `workflow_dispatch` always builds & releases any version (including `X.Y.Z`).
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
